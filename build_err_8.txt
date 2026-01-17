@@ -1,0 +1,25 @@
+> Task :composeApp:checkKotlinGradlePluginConfigurationErrors
+> Task :composeApp:generateComposeResClass UP-TO-DATE
+
+> Task :composeApp:compileKotlinDesktop
+w: file:///E:/codebase/infinityAi/composeApp/src/commonMain/kotlin/com/infinityai/platform/PlatformStorage.kt:3:1 'expect'/'actual' classes (including interfaces, objects, annotations, enums, and 'actual' typealiases) are in Beta. You can use -Xexpect-actual-classes flag to suppress this warning. Also see: https://youtrack.jetbrains.com/issue/KT-61573
+w: file:///E:/codebase/infinityAi/composeApp/src/commonMain/kotlin/com/infinityai/service/FileWatcherService.kt:6:1 'expect'/'actual' classes (including interfaces, objects, annotations, enums, and 'actual' typealiases) are in Beta. You can use -Xexpect-actual-classes flag to suppress this warning. Also see: https://youtrack.jetbrains.com/issue/KT-61573
+w: file:///E:/codebase/infinityAi/composeApp/src/commonMain/kotlin/com/infinityai/ui/wizard/ChatScreen.kt:183:38 'LottieAnimation(LottieComposition?, Modifier = ..., Boolean = ..., Boolean = ..., LottieClipSpec? = ..., Float = ..., Int = ..., Boolean = ..., Alignment = ..., ContentScale = ..., Boolean = ...): Unit' is deprecated. Use Image with rememberLottiePainter(...) instead.Will be removed in 2.0
+w: file:///E:/codebase/infinityAi/composeApp/src/commonMain/kotlin/com/infinityai/ui/wizard/ChatScreen.kt:236:57 'Send: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.Send
+w: file:///E:/codebase/infinityAi/composeApp/src/commonMain/kotlin/com/infinityai/ui/wizard/ProjectHistoryScreen.kt:55:53 'List: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.List
+w: file:///E:/codebase/infinityAi/composeApp/src/commonMain/kotlin/com/infinityai/ui/wizard/ProjectHistoryScreen.kt:87:25 Parameter 'timestamp' is never used
+w: file:///E:/codebase/infinityAi/composeApp/src/commonMain/kotlin/com/infinityai/ui/wizard/WizardViewModel.kt:252:17 Variable 'service' is never used
+w: file:///E:/codebase/infinityAi/composeApp/src/desktopMain/kotlin/com/infinityai/platform/PlatformStorage.desktop.kt:5:1 'expect'/'actual' classes (including interfaces, objects, annotations, enums, and 'actual' typealiases) are in Beta. You can use -Xexpect-actual-classes flag to suppress this warning. Also see: https://youtrack.jetbrains.com/issue/KT-61573
+w: file:///E:/codebase/infinityAi/composeApp/src/desktopMain/kotlin/com/infinityai/service/FileWatcherService.desktop.kt:17:1 'expect'/'actual' classes (including interfaces, objects, annotations, enums, and 'actual' typealiases) are in Beta. You can use -Xexpect-actual-classes flag to suppress this warning. Also see: https://youtrack.jetbrains.com/issue/KT-61573
+w: file:///E:/codebase/infinityAi/composeApp/src/desktopMain/kotlin/com/infinityai/service/FileWatcherService.desktop.kt:52:44 Unchecked cast: WatchEvent<*>! to WatchEvent<Path>
+
+[Incubating] Problems report is available at: file:///E:/codebase/infinityAi/build/reports/problems/problems-report.html
+
+Deprecated Gradle features were used in this build, making it incompatible with Gradle 9.0.
+
+You can use '--warning-mode all' to show the individual deprecation warnings and determine if they come from your own scripts or plugins.
+
+For more on this, please refer to https://docs.gradle.org/8.13/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
+
+BUILD SUCCESSFUL in 3s
+3 actionable tasks: 2 executed, 1 up-to-date

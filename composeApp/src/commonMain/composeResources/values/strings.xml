@@ -1,0 +1,7 @@
+<resources>
+    <string name="welcome_title">Offline AI Code Assistant</string>
+    <string name="welcome_subtitle">Your code never leaves your machine.</string>
+    <string name="welcome_button">Get Started</string>
+    <string name="language_en">English</string>
+    <string name="language_fr">Français</string>
+</resources>

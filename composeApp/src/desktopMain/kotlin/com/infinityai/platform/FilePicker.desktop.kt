@@ -1,0 +1,33 @@
+package com.infinityai.platform
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import javax.swing.JFileChooser
+import javax.swing.UIManager
+
+actual class FilePicker {
+    actual fun pickDirectory(): String? {
+        // Set native look and feel
+        try {
+            UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName())
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+
+        val chooser = JFileChooser()
+        chooser.fileSelectionMode = JFileChooser.DIRECTORIES_ONLY
+        chooser.dialogTitle = "Select Project Root"
+        
+        val result = chooser.showOpenDialog(null)
+        return if (result == JFileChooser.APPROVE_OPTION) {
+            chooser.selectedFile.absolutePath
+        } else {
+            null
+        }
+    }
+}
+
+@Composable
+actual fun rememberFilePicker(): FilePicker {
+    return remember { FilePicker() }
+}

@@ -1,0 +1,7 @@
+<resources>
+    <string name="welcome_title">Assistant de Code IA Hors Ligne</string>
+    <string name="welcome_subtitle">Votre code ne quitte jamais votre machine.</string>
+    <string name="welcome_button">Commencer</string>
+    <string name="language_en">English</string>
+    <string name="language_fr">Français</string>
+</resources>
