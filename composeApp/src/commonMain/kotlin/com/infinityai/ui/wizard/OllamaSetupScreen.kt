@@ -37,7 +37,7 @@ fun OllamaSetupScreen(viewModel: WizardViewModel) {
             is OllamaStatus.Running -> {
                 Text("✅ Ollama Service is running", color = Color.Green)
                 Spacer(Modifier.height(8.dp))
-                Text("✅ Model 'deepseek-r1:8b' detected ready", color = Color.Green)
+                Text("✅ Model 'deepseek-r1:14b' detected ready", color = Color.Green)
                 Spacer(Modifier.height(24.dp))
                 Button(onClick = { viewModel.nextStep() }) {
                     Text("Next: Select Project")
@@ -72,15 +72,15 @@ fun OllamaSetupScreen(viewModel: WizardViewModel) {
                 }
             }
             is OllamaStatus.ModelMissing -> {
-                Text("Ollama is running, but 'deepseek-r1:8b' is missing.")
+                Text("Ollama is running, but 'deepseek-r1:14b' is missing.")
                 Spacer(Modifier.height(16.dp))
                 Button(onClick = { viewModel.downloadModel() }) {
-                    Text("Download Model (4.7GB)")
+                    Text("Download Model (~9GB)")
                 }
             }
             is OllamaStatus.DownloadingModel -> {
                 CircularProgressIndicator()
-                Text("Downloading deepseek-r1:8b... This may take a while.")
+                Text("Downloading deepseek-r1:14b... This may take a while.")
             }
         }
     }
