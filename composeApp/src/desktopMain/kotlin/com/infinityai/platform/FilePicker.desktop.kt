@@ -20,8 +20,11 @@ actual class FilePicker {
 
         val result = chooser.showOpenDialog(null)
         return if (result == JFileChooser.APPROVE_OPTION) {
-            chooser.selectedFile.absolutePath
+            val path = chooser.selectedFile.absolutePath
+            println("FilePicker: Selected path: $path")
+            path
         } else {
+            println("FilePicker: Selection cancelled")
             null
         }
     }
