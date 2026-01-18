@@ -8,7 +8,7 @@ on:
 
 permissions:
   contents: read
-  pull_requests: read
+  pull-requests: read
 
 # Cancel previous runs of the same workflow on the same branch
 concurrency:
