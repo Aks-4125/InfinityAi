@@ -22,10 +22,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
-import com.infinityai.ui.theme.GlassAccent
 import com.infinityai.ui.theme.GlassTextPrimary
 import com.infinityai.ui.theme.GlassTextSecondary
 import com.infinityai.ui.theme.GlassTypography
@@ -34,52 +32,53 @@ import com.infinityai.ui.theme.GlassTypography
 fun GlassSidebar(
     modifier: Modifier = Modifier,
     onNewChat: () -> Unit,
-    onSettings: () -> Unit
+    onSettings: () -> Unit,
 ) {
     GlassSurface(
-        modifier = modifier
-            .width(260.dp)
-            .fillMaxHeight(),
-        shape = RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp)
+        modifier =
+            modifier
+                .width(260.dp)
+                .fillMaxHeight(),
+        shape = RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp),
     ) {
         Column(
-            modifier = Modifier.padding(16.dp)
+            modifier = Modifier.padding(16.dp),
         ) {
             // Header / New Chat
             GlassButton(
                 onClick = onNewChat,
-                modifier = Modifier.fillMaxWidth().height(48.dp)
+                modifier = Modifier.fillMaxWidth().height(48.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         imageVector = Icons.Default.Add,
                         contentDescription = "New Chat",
-                        tint = GlassTextPrimary
+                        tint = GlassTextPrimary,
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
                         text = "New Chat",
-                        style = GlassTypography.button
+                        style = GlassTypography.button,
                     )
                 }
             }
-            
+
             Spacer(Modifier.height(24.dp))
             Text(
                 text = "Recent",
                 style = GlassTypography.body2,
-                modifier = Modifier.padding(start = 8.dp, bottom = 8.dp)
+                modifier = Modifier.padding(start = 8.dp, bottom = 8.dp),
             )
-            
+
             // Placeholder List
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 GlassSidebarItem("Project Architect Plan", Icons.Default.List) {}
                 GlassSidebarItem("Refactor User Auth", Icons.Default.List) {}
                 GlassSidebarItem("Fix NullPointer", Icons.Default.List) {}
             }
-            
+
             Spacer(Modifier.weight(1f))
-            
+
             // Settings
             GlassSidebarItem("Settings", Icons.Default.Settings, onClick = onSettings)
         }
@@ -90,30 +89,31 @@ fun GlassSidebar(
 fun GlassSidebarItem(
     text: String,
     icon: ImageVector,
-    onClick: () -> Unit
+    onClick: () -> Unit,
 ) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick
-            )
-            .padding(vertical = 10.dp, horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onClick,
+                )
+                .padding(vertical = 10.dp, horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
             tint = GlassTextSecondary,
-            modifier = Modifier.width(20.dp)
+            modifier = Modifier.width(20.dp),
         )
         Spacer(Modifier.width(12.dp))
         Text(
             text = text,
             style = GlassTypography.body2.copy(color = GlassTextPrimary),
-            maxLines = 1
+            maxLines = 1,
         )
     }
 }

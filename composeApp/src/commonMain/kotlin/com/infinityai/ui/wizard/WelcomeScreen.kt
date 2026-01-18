@@ -19,7 +19,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.infinityai.ui.component.GlassButton
 import com.infinityai.ui.component.GlassSurface
@@ -46,21 +45,21 @@ fun WelcomeScreen(viewModel: WizardViewModel) {
             Column(
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
                     text = stringResource(Res.string.welcome_title),
                     style = GlassTypography.h1,
-                    color = GlassTextPrimary
+                    color = GlassTextPrimary,
                 )
                 Spacer(Modifier.height(16.dp))
                 Text(
                     text = stringResource(Res.string.welcome_subtitle),
                     style = GlassTypography.body1,
-                    color = GlassTextSecondary
+                    color = GlassTextSecondary,
                 )
                 Spacer(Modifier.height(48.dp))
-                
+
                 GlassButton(onClick = { viewModel.nextStep() }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Add, contentDescription = null, tint = GlassTextPrimary)
@@ -68,22 +67,22 @@ fun WelcomeScreen(viewModel: WizardViewModel) {
                         Text(stringResource(Res.string.welcome_button), style = GlassTypography.button)
                     }
                 }
-                
+
                 Spacer(Modifier.height(48.dp))
-                
+
                 // Language Switcher
                 Row {
                     TextButton(onClick = { viewModel.setLanguage("en") }) {
-                        Text("English", color = if(currentLanguage == "en") GlassAccent else GlassTextSecondary)
+                        Text("English", color = if (currentLanguage == "en") GlassAccent else GlassTextSecondary)
                     }
                     Spacer(Modifier.width(8.dp))
                     TextButton(onClick = { viewModel.setLanguage("fr") }) {
-                        Text("Français", color = if(currentLanguage == "fr") GlassAccent else GlassTextSecondary)
+                        Text("Français", color = if (currentLanguage == "fr") GlassAccent else GlassTextSecondary)
                     }
                 }
             }
         }
-        
+
         // Right: Recent History (if exists)
         if (workspaces.isNotEmpty()) {
             Spacer(Modifier.width(24.dp))

@@ -5,15 +5,21 @@ enum class WizardStep {
     OllamaSetup,
     ProjectSelection,
     Indexing,
-    Chat
+    Chat,
 }
 
 sealed class OllamaStatus {
     object Checking : OllamaStatus()
+
     object Running : OllamaStatus()
+
     object NotRunning : OllamaStatus() // Installed but stopped
+
     object NotInstalled : OllamaStatus()
+
     object Installing : OllamaStatus() // Or Starting
+
     object ModelMissing : OllamaStatus()
+
     object DownloadingModel : OllamaStatus()
 }

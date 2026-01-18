@@ -1,37 +1,47 @@
 package com.infinityai.backend.indexing
 
-import kotlinx.serialization.encodeToString
 import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
 
 actual class VectorDatabase actual constructor(private val storagePath: String) {
     private val documents = mutableListOf<VectorDocument>()
-    private val json = Json { prettyPrint = true; ignoreUnknownKeys = true }
+    private val json =
+        Json {
+            prettyPrint = true
+            ignoreUnknownKeys = true
+        }
 
     actual fun add(doc: VectorDocument) {
         documents.add(doc)
     }
-    
-    actual fun search(queryEmbedding: List<Double>, limit: Int): List<VectorDocument> {
+
+    actual fun search(
+        queryEmbedding: List<Double>,
+        limit: Int,
+    ): List<VectorDocument> {
         if (documents.isEmpty()) return emptyList()
-        
+
         return documents.map { doc ->
             val score = cosineSimilarity(queryEmbedding, doc.embedding)
             doc to score
         }
-        .sortedByDescending { it.second }
-        .take(limit)
-        .map { it.first }
+            .sortedByDescending { it.second }
+            .take(limit)
+            .map { it.first }
     }
-    
-    private fun cosineSimilarity(v1: List<Double>, v2: List<Double>): Double {
+
+    private fun cosineSimilarity(
+        v1: List<Double>,
+        v2: List<Double>,
+    ): Double {
         val dotProduct = v1.zip(v2).sumOf { it.first * it.second }
         val normA = Math.sqrt(v1.sumOf { it * it })
         val normB = Math.sqrt(v2.sumOf { it * it })
         return if (normA * normB == 0.0) 0.0 else dotProduct / (normA * normB)
     }
-    
+
     actual fun save() {
         try {
             val file = File(storagePath)
@@ -41,7 +51,7 @@ actual class VectorDatabase actual constructor(private val storagePath: String) 
             e.printStackTrace()
         }
     }
-    
+
     // Optional load function if we wanted to persist across runs
     actual fun load() {
         try {
@@ -61,7 +71,7 @@ actual class VectorDatabase actual constructor(private val storagePath: String) 
     }
 
     actual fun count(): Int = documents.size
-    
+
     actual fun listFiles(): List<String> {
         return documents.map { it.filePath }.distinct()
     }

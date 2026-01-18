@@ -16,7 +16,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -26,7 +25,7 @@ fun IndexingScreen(viewModel: WizardViewModel) {
     Column(
         modifier = Modifier.fillMaxSize().padding(32.dp),
         verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text("Indexing Project", style = MaterialTheme.typography.h4)
         Spacer(Modifier.height(32.dp))
@@ -52,7 +51,7 @@ fun IndexingScreen(viewModel: WizardViewModel) {
             is WizardViewModel.IndexingUiState.Completed -> {
                 Text("Indexing Complete!", color = Color.Green, style = MaterialTheme.typography.h5)
                 Spacer(Modifier.height(16.dp))
-                Button(onClick = { 
+                Button(onClick = {
                     viewModel.navigateToChat()
                 }) {
                     Text("Start Querying")

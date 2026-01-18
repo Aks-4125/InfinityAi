@@ -2,26 +2,21 @@ package com.infinityai.ui.util
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -35,16 +30,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.infinityai.ui.component.GlassCard
+import com.infinityai.ui.util.MdBlock.Bullet
 import com.infinityai.ui.util.MdBlock.CodeBlock
+import com.infinityai.ui.util.MdBlock.Divider
 import com.infinityai.ui.util.MdBlock.Header
 import com.infinityai.ui.util.MdBlock.Paragraph
-import com.infinityai.ui.util.MdBlock.Bullet
-import com.infinityai.ui.util.MdBlock.Divider
 
 @Composable
-fun MarkdownDisplay(blocks: List<MdBlock>, modifier: Modifier = Modifier) {
+fun MarkdownDisplay(
+    blocks: List<MdBlock>,
+    modifier: Modifier = Modifier,
+) {
     val sections = remember(blocks) { groupBlocksIntoSections(blocks) }
-    
+
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         sections.forEach { section ->
             when (section) {
@@ -61,6 +59,7 @@ fun MarkdownDisplay(blocks: List<MdBlock>, modifier: Modifier = Modifier) {
 
 private sealed class MarkdownSection {
     data class Leaf(val block: MdBlock) : MarkdownSection()
+
     data class Collapsible(val header: Header, val children: List<MdBlock>) : MarkdownSection()
 }
 
@@ -73,7 +72,7 @@ private fun groupBlocksIntoSections(blocks: List<MdBlock>): List<MarkdownSection
     val result = mutableListOf<MarkdownSection>()
     var currentHeader: Header? = null
     var currentChildren = mutableListOf<MdBlock>()
-    
+
     fun flush() {
         if (currentHeader != null) {
             result.add(MarkdownSection.Collapsible(currentHeader!!, currentChildren.toList()))
@@ -84,7 +83,7 @@ private fun groupBlocksIntoSections(blocks: List<MdBlock>): List<MarkdownSection
         currentChildren.clear()
         currentHeader = null
     }
-    
+
     blocks.forEach { block ->
         if (block is Header) {
             flush()
@@ -101,17 +100,18 @@ private fun groupBlocksIntoSections(blocks: List<MdBlock>): List<MarkdownSection
 private fun CollapsibleHeaderSection(section: MarkdownSection.Collapsible) {
     // Default to expanded state
     val shouldStartExpanded = true
-    
+
     var isExpanded by remember { mutableStateOf(shouldStartExpanded) }
-    
+
     Column(modifier = Modifier.fillMaxWidth()) {
         // Header Row
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { isExpanded = !isExpanded }
-                .padding(vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .clickable { isExpanded = !isExpanded }
+                    .padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             val icon = getHeaderIcon(section.header.text)
             if (icon != null) {
@@ -119,33 +119,34 @@ private fun CollapsibleHeaderSection(section: MarkdownSection.Collapsible) {
                     imageVector = icon,
                     contentDescription = null,
                     tint = MaterialTheme.colors.primary,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(20.dp),
                 )
                 Spacer(Modifier.width(8.dp))
             }
-            
+
             Text(
                 text = section.header.text,
-                style = MaterialTheme.typography.h6.copy(
-                    fontSize = (20 - (section.header.level * 2)).coerceAtLeast(14).sp,
-                    fontWeight = FontWeight.SemiBold
-                ),
-                modifier = Modifier.weight(1f)
+                style =
+                    MaterialTheme.typography.h6.copy(
+                        fontSize = (20 - (section.header.level * 2)).coerceAtLeast(14).sp,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                modifier = Modifier.weight(1f),
             )
-            
+
             val rotation by animateFloatAsState(if (isExpanded) 180f else 0f)
             Icon(
                 imageVector = Icons.Default.KeyboardArrowDown,
                 contentDescription = if (isExpanded) "Collapse" else "Expand",
-                modifier = Modifier.rotate(rotation)
+                modifier = Modifier.rotate(rotation),
             )
         }
-        
+
         // Content
         AnimatedVisibility(visible = isExpanded) {
             Column(
                 modifier = Modifier.padding(start = 16.dp, top = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 section.children.forEach { RenderBlock(it) }
             }
@@ -167,10 +168,10 @@ private fun getHeaderIcon(text: String): ImageVector? {
 @Composable
 private fun RenderBlock(block: MdBlock) {
     when (block) {
-        is Header -> { /* Should be handled by CollapsibleSection, but if standalone... */ 
-             // Logic handles headers as section starters. If we get here, it's a bug or nested unsupported.
-             // Just render text
-             Text(block.text, style = MaterialTheme.typography.h6)
+        is Header -> { // Should be handled by CollapsibleSection, but if standalone...
+            // Logic handles headers as section starters. If we get here, it's a bug or nested unsupported.
+            // Just render text
+            Text(block.text, style = MaterialTheme.typography.h6)
         }
         is Paragraph -> RenderParagraph(block)
         is CodeBlock -> RenderCodeBlock(block)
@@ -186,7 +187,7 @@ private fun RenderParagraph(block: Paragraph) {
         Text(
             text = styledText,
             style = MaterialTheme.typography.body1.copy(lineHeight = 24.sp),
-            color = MaterialTheme.colors.onSurface
+            color = MaterialTheme.colors.onSurface,
         )
     }
 }
@@ -197,49 +198,51 @@ private fun RenderCodeBlock(block: CodeBlock) {
     val isLight = MaterialTheme.colors.isLight
     val backgroundColor = if (isLight) Color(0xFFF5F5F5) else Color(0xFF2D2D2D)
     val borderColor = if (isLight) Color(0xFFE0E0E0) else Color(0xFF404040)
-    
+
     GlassCard(
         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-        shape = RoundedCornerShape(8.dp)
+        shape = RoundedCornerShape(8.dp),
     ) {
         Column {
             // Header
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
-                    .background(Color.White.copy(alpha = 0.05f)),
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                        .background(Color.White.copy(alpha = 0.05f)),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (block.language != null) {
                     Text(
                         text = block.language.uppercase(),
                         style = MaterialTheme.typography.caption.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colors.onSurface.copy(alpha = 0.6f)
+                        color = MaterialTheme.colors.onSurface.copy(alpha = 0.6f),
                     )
                 } else {
                     Spacer(Modifier.width(1.dp))
                 }
-                
+
                 // We use a simple text clickable text for now or could use GlassButton
 
                 Row(
-                    modifier = Modifier
-                        .clickable { clipboardManager.setText(AnnotatedString(block.code)) }
-                        .padding(4.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    modifier =
+                        Modifier
+                            .clickable { clipboardManager.setText(AnnotatedString(block.code)) }
+                            .padding(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                         text = "Copy",
-                         style = MaterialTheme.typography.caption,
-                         color = MaterialTheme.colors.primary
+                        text = "Copy",
+                        style = MaterialTheme.typography.caption,
+                        color = MaterialTheme.colors.primary,
                     )
                 }
             }
-            
+
             Divider(color = MaterialTheme.colors.onSurface.copy(alpha = 0.1f))
-            
+
             // Code
             SelectionContainer {
                 Text(
@@ -247,7 +250,7 @@ private fun RenderCodeBlock(block: CodeBlock) {
                     modifier = Modifier.padding(12.dp),
                     fontFamily = FontFamily.Monospace,
                     fontSize = 13.sp,
-                    color = MaterialTheme.colors.onSurface
+                    color = MaterialTheme.colors.onSurface,
                 )
             }
         }
@@ -269,20 +272,20 @@ private fun RenderBullet(block: Bullet) {
 private fun parseInlineFormatting(text: String): AnnotatedString {
     return buildAnnotatedString {
         var currentIndex = 0
-        
+
         // Simple regex strategy:
         // We will just process one type of match at a time for simplicity or use a combined regex.
         // A combined regex is safer to preserve order.
         // Regex for **bold**, *italic*, `code`
-        
+
         val regex = "(\\*\\*.*?\\*\\*)|(\\*.*?\\*)|(`.*?`)".toRegex()
-        
+
         regex.findAll(text).forEach { match ->
             // Append plain text before match
             if (match.range.first > currentIndex) {
                 append(text.substring(currentIndex, match.range.first))
             }
-            
+
             val value = match.value
             when {
                 value.startsWith("**") -> {
@@ -306,7 +309,7 @@ private fun parseInlineFormatting(text: String): AnnotatedString {
             }
             currentIndex = match.range.last + 1
         }
-        
+
         // Append remaining
         if (currentIndex < text.length) {
             append(text.substring(currentIndex))

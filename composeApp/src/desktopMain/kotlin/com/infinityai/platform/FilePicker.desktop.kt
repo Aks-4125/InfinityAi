@@ -17,7 +17,7 @@ actual class FilePicker {
         val chooser = JFileChooser()
         chooser.fileSelectionMode = JFileChooser.DIRECTORIES_ONLY
         chooser.dialogTitle = "Select Project Root"
-        
+
         val result = chooser.showOpenDialog(null)
         return if (result == JFileChooser.APPROVE_OPTION) {
             chooser.selectedFile.absolutePath

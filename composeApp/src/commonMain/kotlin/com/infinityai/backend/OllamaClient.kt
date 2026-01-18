@@ -2,34 +2,42 @@ package com.infinityai.backend
 
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
+import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.get
 import io.ktor.client.request.post
+import io.ktor.client.request.preparePost
 import io.ktor.client.request.setBody
-import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsChannel
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import io.ktor.serialization.kotlinx.json.json
-import kotlinx.serialization.SerialName
-import kotlinx.serialization.Serializable
+import io.ktor.utils.io.readUTF8Line
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.flow
+import kotlinx.serialization.InternalSerializationApi
 import kotlinx.serialization.json.Json
-import io.ktor.client.plugins.HttpTimeout
 
+@OptIn(InternalSerializationApi::class)
 class OllamaClient {
-    private val client = HttpClient {
-        install(ContentNegotiation) {
-            json(Json { 
-                ignoreUnknownKeys = true 
-                isLenient = true
-            })
+    private val client =
+        HttpClient {
+            install(ContentNegotiation) {
+                json(
+                    Json {
+                        ignoreUnknownKeys = true
+                        isLenient = true
+                    },
+                )
+            }
+            install(HttpTimeout) {
+                requestTimeoutMillis = 600000
+                connectTimeoutMillis = 5000
+                socketTimeoutMillis = 600000
+            }
         }
-        install(HttpTimeout) {
-            requestTimeoutMillis = 600000
-            connectTimeoutMillis = 5000
-            socketTimeoutMillis = 600000
-        }
-    }
 
     private val baseUrl = "http://localhost:11434"
 
@@ -45,40 +53,92 @@ class OllamaClient {
     }
 
     suspend fun pullModel(model: String): Boolean {
-        return try {
-            val response = client.post("$baseUrl/api/pull") {
-                contentType(ContentType.Application.Json)
-                setBody(PullRequest(name = model))
-            }
-            response.status.value == 200
-        } catch (e: Exception) {
-            println("OllamaClient: Error pulling model $model: ${e.message}")
-            e.printStackTrace()
-            false
+        // Simple wrapper for backward compatibility if needed, or just use the flow one
+        var success = false
+        pullModelProgress(model).collect {
+            if (it is PullProgress.Completed) success = true
         }
+        return success
     }
 
-    suspend fun generate(model: String, prompt: String): String {
+    fun pullModelProgress(model: String): kotlinx.coroutines.flow.Flow<PullProgress> =
+        kotlinx.coroutines.flow.flow {
+            try {
+                client.preparePost("$baseUrl/api/pull") {
+                    contentType(ContentType.Application.Json)
+                    setBody(PullRequest(name = model))
+                }.execute { response ->
+                    if (response.status.value != 200) {
+                        emit(PullProgress.Error("HTTP ${response.status.value}"))
+                        return@execute
+                    }
+
+                    val channel = response.bodyAsChannel()
+                    while (!channel.isClosedForRead) {
+                        val line = channel.readUTF8Line() ?: break
+                        if (line.isBlank()) continue
+
+                        try {
+                            val json =
+                                Json {
+                                    ignoreUnknownKeys = true
+                                    isLenient = true
+                                }
+                            val status = json.decodeFromString<PullResponse>(line)
+
+                            if (status.status == "success") {
+                                emit(PullProgress.Completed)
+                            } else if (status.total != null && status.completed != null && status.total > 0) {
+                                val percent = status.completed.toDouble() / status.total.toDouble()
+                                emit(PullProgress.Downloading(percent, status.status))
+                            } else {
+                                emit(PullProgress.Status(status.status))
+                            }
+                        } catch (e: Exception) {
+                            // ignore parsing errors for intermediate lines
+                        }
+                    }
+                    emit(PullProgress.Completed)
+                }
+            } catch (e: Exception) {
+                emit(PullProgress.Error(e.message ?: "Unknown error"))
+            }
+        }
+
+    suspend fun generate(
+        model: String,
+        prompt: String,
+    ): String {
         return try {
-            val response: GenerateResponse = client.post("$baseUrl/api/generate") {
-                contentType(ContentType.Application.Json)
-                setBody(GenerateRequest(model = model, prompt = prompt, stream = false))
-            }.body()
+            val response: GenerateResponse =
+                client.post("$baseUrl/api/generate") {
+                    contentType(ContentType.Application.Json)
+                    setBody(GenerateRequest(model = model, prompt = prompt, stream = false))
+                }.body()
             response.response
         } catch (e: Exception) {
             "Error: ${e.message}"
         }
     }
-    suspend fun generateEmbeddings(model: String, prompt: String): List<Double> {
+
+    suspend fun generateEmbeddings(
+        model: String,
+        prompt: String,
+    ): List<Double> {
         return try {
-            val response = client.post("$baseUrl/api/embeddings") {
-                contentType(ContentType.Application.Json)
-                setBody(EmbeddingRequest(model = model, prompt = prompt))
-            }
+            val response =
+                client.post("$baseUrl/api/embeddings") {
+                    contentType(ContentType.Application.Json)
+                    setBody(EmbeddingRequest(model = model, prompt = prompt))
+                }
             val responseBody = response.bodyAsText()
             println("DEBUG: Raw Embedding Response for $model: $responseBody")
-            
-            val json = Json { ignoreUnknownKeys = true; isLenient = true }
+
+            val json =
+                Json {
+                    ignoreUnknownKeys = true
+                    isLenient = true
+                }
             val embeddingResponse = json.decodeFromString<EmbeddingResponse>(responseBody)
             embeddingResponse.embedding ?: emptyList() // Handle nullable
         } catch (e: Exception) {
@@ -88,24 +148,3 @@ class OllamaClient {
         }
     }
 }
-
-@Serializable
-data class TagsResponse(val models: List<ModelModel>)
-
-@Serializable
-data class ModelModel(val name: String)
-
-@Serializable
-data class PullRequest(val name: String)
-
-@Serializable
-data class GenerateRequest(val model: String, val prompt: String, val stream: Boolean)
-
-@Serializable
-data class GenerateResponse(val response: String)
-
-@Serializable
-data class EmbeddingRequest(val model: String, val prompt: String)
-
-@Serializable
-data class EmbeddingResponse(val embedding: List<Double>? = null)

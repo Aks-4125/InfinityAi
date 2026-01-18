@@ -1,0 +1,51 @@
+package com.infinityai.backend
+
+import kotlinx.serialization.InternalSerializationApi
+import kotlinx.serialization.Serializable
+
+@InternalSerializationApi
+@Serializable
+data class TagsResponse(val models: List<ModelModel>)
+
+@InternalSerializationApi
+@Serializable
+data class ModelModel(val name: String)
+
+@InternalSerializationApi
+@Serializable
+data class PullRequest(val name: String)
+
+@InternalSerializationApi
+@Serializable
+data class GenerateRequest(val model: String, val prompt: String, val stream: Boolean)
+
+@InternalSerializationApi
+@Serializable
+data class GenerateResponse(val response: String)
+
+@InternalSerializationApi
+@Serializable
+data class EmbeddingRequest(val model: String, val prompt: String)
+
+@InternalSerializationApi
+@Serializable
+data class EmbeddingResponse(val embedding: List<Double>? = null)
+
+@InternalSerializationApi
+@Serializable
+data class PullResponse(
+    val status: String,
+    val digest: String? = null,
+    val total: Long? = null,
+    val completed: Long? = null,
+)
+
+sealed class PullProgress {
+    data class Status(val status: String) : PullProgress()
+
+    data class Downloading(val progress: Double, val status: String) : PullProgress()
+
+    object Completed : PullProgress()
+
+    data class Error(val message: String) : PullProgress()
+}
