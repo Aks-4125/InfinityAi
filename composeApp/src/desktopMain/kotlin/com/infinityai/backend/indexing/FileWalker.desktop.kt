@@ -10,7 +10,10 @@ actual class FileWalker {
             val root = File(rootPath)
             if (!root.exists() || !root.isDirectory) return@withContext emptyList()
 
-            val allowedExtensions = setOf("kt", "java", "swift", "m", "h", "xml", "kts", "gradle", "storyboard")
+            val allowedExtensions = setOf(
+                "kt", "java", "swift", "m", "h", "xml", "kts", "gradle", "storyboard",
+                "json", "yaml", "yml", "md", "txt", "properties", "toml", "bat", "sh"
+            )
             val ignoredDirs = setOf("build", ".gradle", "Pods", "DerivedData", "node_modules", ".git", ".idea")
 
             val result = mutableListOf<CodeFile>()
@@ -21,11 +24,11 @@ actual class FileWalker {
                 .onEnter { file ->
                     val name = file.name
                     val isHidden = name.startsWith(".")
-                    val isBuild = name == "build" || name == "derivedData" || name == "node_modules"
+                    val isBuild = ignoredDirs.contains(name) || name == "derivedData"
                     !isHidden && !isBuild
                 }
                 .filter { file ->
-                    file.isFile && allowedExtensions.contains(file.extension)
+                    file.isFile && allowedExtensions.contains(file.extension.lowercase())
                 }
                 .forEach { file ->
                     try {
