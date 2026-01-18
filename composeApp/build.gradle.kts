@@ -64,6 +64,7 @@ kotlin {
 
 android {
     namespace = "com.infinityai.app"
+    //noinspection GradleDependency
     compileSdk = libs.versions.android.compileSdk.get().toInt()
 
     sourceSets["main"].manifest.srcFile("src/androidMain/AndroidManifest.xml")
@@ -73,6 +74,7 @@ android {
     defaultConfig {
         applicationId = "com.infinityai.app"
         minSdk = libs.versions.android.minSdk.get().toInt()
+        //noinspection OldTargetApi
         targetSdk = libs.versions.android.targetSdk.get().toInt()
         versionCode = 1
         versionName = "1.0"
