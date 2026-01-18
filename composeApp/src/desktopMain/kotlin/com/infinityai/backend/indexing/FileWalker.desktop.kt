@@ -11,9 +11,10 @@ actual class FileWalker {
             if (!root.exists() || !root.isDirectory) return@withContext emptyList()
 
             val allowedExtensions = setOf(
-                "kt", "java", "swift", "m", "h", "xml", "kts", "gradle", "storyboard",
-                "json", "yaml", "yml", "md", "txt", "properties", "toml", "bat", "sh"
+                "kt", "java", "swift", "m", "h", "kts", "gradle", "storyboard",
+                "yaml", "yml", "md", "txt", "properties", "toml", "bat", "sh"
             )
+            //"xml", "json", "yml", "yaml", "properties", "toml", "bat", "sh"
             val ignoredDirs = setOf("build", ".gradle", "Pods", "DerivedData", "node_modules", ".git", ".idea")
 
             val result = mutableListOf<CodeFile>()
