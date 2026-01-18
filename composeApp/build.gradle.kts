@@ -25,6 +25,7 @@ kotlin {
                 implementation(compose.runtime)
                 implementation(compose.foundation)
                 implementation(compose.material)
+                implementation(compose.materialIconsExtended)
                 implementation(compose.ui)
                 implementation(compose.components.resources)
                 implementation(compose.components.uiToolingPreview)
@@ -42,7 +43,7 @@ kotlin {
                 implementation(libs.kotlinx.serialization.json)
                 
                 // Lottie (Compottie - KMP compatible)
-                implementation("io.github.alexzhirkevich:compottie:2.0.0-rc01")
+                implementation("io.github.alexzhirkevich:compottie:1.1.2")
             }
         }
         val androidMain by getting {

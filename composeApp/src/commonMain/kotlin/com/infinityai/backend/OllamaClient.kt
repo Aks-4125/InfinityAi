@@ -15,7 +15,17 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.request.preparePost
+import io.ktor.client.statement.HttpStatement
+import io.ktor.client.statement.bodyAsChannel
+import io.ktor.utils.io.ByteReadChannel
+import io.ktor.utils.io.readUTF8Line
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.collect
+import kotlinx.serialization.InternalSerializationApi
 
+@OptIn(InternalSerializationApi::class)
 class OllamaClient {
     private val client = HttpClient {
         install(ContentNegotiation) {
@@ -45,16 +55,50 @@ class OllamaClient {
     }
 
     suspend fun pullModel(model: String): Boolean {
-        return try {
-            val response = client.post("$baseUrl/api/pull") {
+        // Simple wrapper for backward compatibility if needed, or just use the flow one
+        var success = false
+        pullModelProgress(model).collect { 
+            if (it is PullProgress.Completed) success = true 
+        }
+        return success
+    }
+
+    fun pullModelProgress(model: String): kotlinx.coroutines.flow.Flow<PullProgress> = kotlinx.coroutines.flow.flow {
+        try {
+            client.preparePost("$baseUrl/api/pull") {
                 contentType(ContentType.Application.Json)
                 setBody(PullRequest(name = model))
+            }.execute { response ->
+                if (response.status.value != 200) {
+                   emit(PullProgress.Error("HTTP ${response.status.value}"))
+                   return@execute
+                }
+                
+                val channel = response.bodyAsChannel()
+                while (!channel.isClosedForRead) {
+                    val line = channel.readUTF8Line() ?: break
+                    if (line.isBlank()) continue
+                    
+                    try {
+                        val json = Json { ignoreUnknownKeys = true; isLenient = true }
+                        val status = json.decodeFromString<PullResponse>(line)
+                        
+                        if (status.status == "success") {
+                            emit(PullProgress.Completed)
+                        } else if (status.total != null && status.completed != null && status.total > 0) {
+                            val percent = status.completed.toDouble() / status.total.toDouble()
+                            emit(PullProgress.Downloading(percent, status.status))
+                        } else {
+                            emit(PullProgress.Status(status.status))
+                        }
+                    } catch (e: Exception) {
+                        // ignore parsing errors for intermediate lines
+                    }
+                }
+                emit(PullProgress.Completed)
             }
-            response.status.value == 200
         } catch (e: Exception) {
-            println("OllamaClient: Error pulling model $model: ${e.message}")
-            e.printStackTrace()
-            false
+            emit(PullProgress.Error(e.message ?: "Unknown error"))
         }
     }
 
@@ -89,23 +133,4 @@ class OllamaClient {
     }
 }
 
-@Serializable
-data class TagsResponse(val models: List<ModelModel>)
 
-@Serializable
-data class ModelModel(val name: String)
-
-@Serializable
-data class PullRequest(val name: String)
-
-@Serializable
-data class GenerateRequest(val model: String, val prompt: String, val stream: Boolean)
-
-@Serializable
-data class GenerateResponse(val response: String)
-
-@Serializable
-data class EmbeddingRequest(val model: String, val prompt: String)
-
-@Serializable
-data class EmbeddingResponse(val embedding: List<Double>? = null)

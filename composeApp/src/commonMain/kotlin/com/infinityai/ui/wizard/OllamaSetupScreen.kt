@@ -15,11 +15,28 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.material.LinearProgressIndicator
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.padding
+import io.github.alexzhirkevich.compottie.LottieAnimation
+import io.github.alexzhirkevich.compottie.LottieCompositionSpec
+import io.github.alexzhirkevich.compottie.rememberLottieComposition
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import org.jetbrains.compose.resources.ExperimentalResourceApi
+import infinityai.composeapp.generated.resources.Res
 
+
+@OptIn(ExperimentalResourceApi::class)
 @Composable
 fun OllamaSetupScreen(viewModel: WizardViewModel) {
     val status by viewModel.ollamaStatus.collectAsState()
+    val downloadProgress by viewModel.downloadProgress.collectAsState()
+    val downloadMessage by viewModel.downloadMessage.collectAsState()
 
     Column(
         modifier = Modifier.fillMaxSize(),
@@ -79,8 +96,36 @@ fun OllamaSetupScreen(viewModel: WizardViewModel) {
                 }
             }
             is OllamaStatus.DownloadingModel -> {
-                CircularProgressIndicator()
-                Text("Downloading deepseek-r1:14b... This may take a while.")
+                var animationBytes by remember { mutableStateOf<ByteArray?>(null) }
+                LaunchedEffect(Unit) {
+                    try {
+                        animationBytes = Res.readBytes("files/progress.json")
+                    } catch (e: Exception) {
+                        e.printStackTrace()
+                    }
+                }
+
+                if (animationBytes != null) {
+                    val composition by rememberLottieComposition(
+                        LottieCompositionSpec.JsonString(animationBytes!!.decodeToString())
+                    )
+                    LottieAnimation(
+                        composition = composition,
+                        progress = { downloadProgress.toFloat() },
+                        modifier = Modifier.size(200.dp)
+                    )
+                } else {
+                    CircularProgressIndicator(modifier = Modifier.size(50.dp))
+                }
+                Spacer(Modifier.height(16.dp))
+                LinearProgressIndicator(
+                    progress = downloadProgress.toFloat(),
+                    modifier = Modifier.width(300.dp)
+                )
+                Spacer(Modifier.height(8.dp))
+                Text("${(downloadProgress * 100).toInt()}%")
+                Spacer(Modifier.height(4.dp))
+                Text(downloadMessage, style = MaterialTheme.typography.caption)
             }
         }
     }
