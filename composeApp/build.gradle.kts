@@ -1,5 +1,5 @@
-import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import org.gradle.internal.os.OperatingSystem
+import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 
 plugins {
     alias(libs.plugins.kotlinMultiplatform)
@@ -16,9 +16,9 @@ kotlin {
             }
         }
     }
-    
+
     jvm("desktop")
-    
+
     sourceSets {
         val commonMain by getting {
             dependencies {
@@ -29,19 +29,19 @@ kotlin {
                 implementation(compose.ui)
                 implementation(compose.components.resources)
                 implementation(compose.components.uiToolingPreview)
-                
+
                 // Ktor
                 implementation(libs.ktor.client.core)
                 implementation(libs.ktor.client.cio)
                 implementation(libs.ktor.client.content.negotiation)
                 implementation(libs.ktor.serialization.kotlinx.json)
-                
+
                 // Coroutines
                 implementation(libs.kotlinx.coroutines.core)
 
                 // Serialization
                 implementation(libs.kotlinx.serialization.json)
-                
+
                 // Lottie (Compottie - KMP compatible)
                 implementation("io.github.alexzhirkevich:compottie:1.1.2")
             }
@@ -81,12 +81,11 @@ android {
         sourceCompatibility = JavaVersion.VERSION_1_8
         targetCompatibility = JavaVersion.VERSION_1_8
     }
-
 }
 
 compose.desktop {
     application {
-        mainClass = "MainKt"
+        mainClass = "DesktopAppKt"
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi)
 
@@ -108,10 +107,10 @@ compose.desktop {
                 perUserInstall = true
             }
         }
-        
+
         buildTypes.release.proguard {
-             configurationFiles.from(project.file("proguard-rules.pro"))
-             obfuscate.set(false) // Usually safer for desktop apps unless strictly needed
+            configurationFiles.from(project.file("proguard-rules.pro"))
+            obfuscate.set(false) // Usually safer for desktop apps unless strictly needed
         }
     }
 }
@@ -152,12 +151,12 @@ tasks.register<Zip>("buildMacPortable") {
     group = "distribution"
     description = "Builds portable macOS .app embedded in .zip (Mac only)"
     doFirst { ensureMac("buildMacPortable") }
-    
+
     dependsOn("createReleaseDistributable")
-    
+
     // On macOS, createReleaseDistributable outputs to 'app' directory containing 'InfinityAi.app'
     val appDir = layout.buildDirectory.dir("compose/binaries/main-release/app")
-    
+
     from(appDir)
     archiveFileName.set("InfinityAi-Mac-Portable.zip")
     destinationDirectory.set(layout.buildDirectory.dir("distributions"))
@@ -167,12 +166,12 @@ tasks.register<Zip>("buildWindowsPortable") {
     group = "distribution"
     description = "Builds portable Windows .zip containing .exe and runtime (Windows only)"
     doFirst { ensureWindows("buildWindowsPortable") }
-    
+
     dependsOn("createReleaseDistributable")
-    
+
     // On Windows, createReleaseDistributable outputs to 'app/InfinityAi' directory
     val appDir = layout.buildDirectory.dir("compose/binaries/main-release/app/InfinityAi")
-    
+
     from(appDir)
     archiveFileName.set("InfinityAi-Windows-Portable.zip")
     destinationDirectory.set(layout.buildDirectory.dir("distributions"))

@@ -2,27 +2,27 @@ package com.infinityai.ui.wizard
 
 import com.infinityai.backend.OllamaClient
 import com.infinityai.backend.OllamaManager
+import com.infinityai.ui.component.FileNode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collect
-import com.infinityai.ui.component.FileNode
+import kotlinx.coroutines.launch
 import kotlin.math.absoluteValue
 
 class WizardViewModel {
     private val scope = CoroutineScope(Dispatchers.Main)
-    
+
     // Services
     private val workspaceRepository = com.infinityai.data.WorkspaceRepository()
     private val fileWatcherService = com.infinityai.service.FileWatcherService()
-    
+
     // Theme State
     private val _isDarkMode = MutableStateFlow(false) // Default to Light
     val isDarkMode = _isDarkMode.asStateFlow()
-    
+
     // Debug Logs
     private val _debugLogs = MutableStateFlow<List<String>>(emptyList())
     val debugLogs = _debugLogs.asStateFlow()
@@ -30,9 +30,9 @@ class WizardViewModel {
     fun log(message: String) {
         val entry = "DEBUG: $message"
         _debugLogs.value = _debugLogs.value + entry
-        println(entry) 
+        println(entry)
     }
-    
+
     fun toggleTheme() {
         _isDarkMode.value = !_isDarkMode.value
     }
@@ -45,10 +45,10 @@ class WizardViewModel {
         _currentLanguage.value = lang
         com.infinityai.ui.util.changeLanguage(lang)
     }
-    
+
     private val ollamaManager = OllamaManager()
     private val ollamaClient = OllamaClient()
-    
+
     // Dynamic Backend State
     private var vectorDb: com.infinityai.backend.indexing.VectorDatabase? = null
     private var indexingService: com.infinityai.backend.indexing.IndexingService? = null
@@ -59,7 +59,7 @@ class WizardViewModel {
 
     private val _ollamaStatus = MutableStateFlow<OllamaStatus>(OllamaStatus.Checking)
     val ollamaStatus = _ollamaStatus.asStateFlow()
-    
+
     // Workspace State
     private val _workspaces = MutableStateFlow<List<com.infinityai.domain.ProjectWorkspace>>(emptyList())
     val workspaces = _workspaces.asStateFlow()
@@ -68,7 +68,7 @@ class WizardViewModel {
         scope.launch(Dispatchers.IO) {
             _workspaces.value = workspaceRepository.getWorkspaces().sortedByDescending { it.lastOpened }
         }
-        
+
         // Listen to File Events
         scope.launch(Dispatchers.IO) {
             fileWatcherService.events.collect { event ->
@@ -78,8 +78,8 @@ class WizardViewModel {
 
         // React to file index changes to rebuild tree
         scope.launch {
-            _indexedFiles.collect { 
-                updateFileTree() 
+            _indexedFiles.collect {
+                updateFileTree()
             }
         }
     }
@@ -95,7 +95,6 @@ class WizardViewModel {
         }
     }
 
-
     private fun checkOllama() {
         scope.launch {
             _ollamaStatus.value = OllamaStatus.Checking
@@ -103,7 +102,7 @@ class WizardViewModel {
                 val tags = ollamaClient.getTags()
                 val hasDeepSeek = tags.any { it.contains(MODEL_CHAT) }
                 val hasNomic = tags.any { it.contains(MODEL_EMBEDDING) }
-                
+
                 if (hasDeepSeek && hasNomic) {
                     _ollamaStatus.value = OllamaStatus.Running
                 } else {
@@ -120,7 +119,7 @@ class WizardViewModel {
     // Model Constants
     private val MODEL_EMBEDDING = "nomic-embed-text"
     private val MODEL_CHAT = "deepseek-r1:14b" // Configurable
-    
+
     // Download Progress
     private val _downloadProgress = MutableStateFlow(0.0)
     val downloadProgress = _downloadProgress.asStateFlow()
@@ -131,11 +130,11 @@ class WizardViewModel {
     fun downloadModel() {
         scope.launch {
             _ollamaStatus.value = OllamaStatus.DownloadingModel
-            
+
             // Download Embedding Model
             _downloadMessage.value = "Downloading embedding model ($MODEL_EMBEDDING)..."
             _downloadProgress.value = 0.0
-            
+
             var nomicSuccess = false
             try {
                 ollamaClient.pullModelProgress(MODEL_EMBEDDING).collect { progress ->
@@ -162,11 +161,11 @@ class WizardViewModel {
             // Download Chat Model
             _downloadMessage.value = "Downloading chat model ($MODEL_CHAT)..."
             _downloadProgress.value = 0.0
-            
+
             var deepseekSuccess = false
             try {
                 ollamaClient.pullModelProgress(MODEL_CHAT).collect { progress ->
-                     when (progress) {
+                    when (progress) {
                         is com.infinityai.backend.PullProgress.Downloading -> {
                             _downloadProgress.value = progress.progress
                         }
@@ -183,9 +182,9 @@ class WizardViewModel {
                     }
                 }
             } catch (e: Exception) {
-                 log("Error downloading $MODEL_CHAT: ${e.message}")
+                log("Error downloading $MODEL_CHAT: ${e.message}")
             }
-            
+
             if (nomicSuccess && deepseekSuccess) {
                 _ollamaStatus.value = OllamaStatus.Running
             } else {
@@ -193,7 +192,7 @@ class WizardViewModel {
             }
         }
     }
-    
+
     fun retryCheck() {
         checkOllama()
     }
@@ -204,7 +203,7 @@ class WizardViewModel {
             if (ollamaManager.startOllama()) {
                 _ollamaStatus.value = OllamaStatus.Running
             } else {
-                _ollamaStatus.value = OllamaStatus.NotRunning 
+                _ollamaStatus.value = OllamaStatus.NotRunning
             }
         }
     }
@@ -212,21 +211,21 @@ class WizardViewModel {
     // --- Search & Tree ---
     private val _fileTree = MutableStateFlow<List<FileNode>>(emptyList())
     val fileTree = _fileTree.asStateFlow()
-    
+
     // Flat list for search results
     private val _searchResults = MutableStateFlow<List<FileNode>>(emptyList())
     val searchResults = _searchResults.asStateFlow()
-    
+
     private val _searchQuery = MutableStateFlow("")
     val searchQuery = _searchQuery.asStateFlow()
 
     // --- Tabbed Chat State ---
     private val _tabs = MutableStateFlow<List<ChatTab>>(listOf(ChatTab("default", "New Chat")))
     val tabs = _tabs.asStateFlow()
-    
+
     private val _activeTabId = MutableStateFlow("default")
     val activeTabId = _activeTabId.asStateFlow()
-    
+
     // Derived state for UI convenience
     private val _activeFileContent = MutableStateFlow<String?>(null)
     val activeFileContent = _activeFileContent.asStateFlow()
@@ -235,13 +234,16 @@ class WizardViewModel {
         _searchQuery.value = query
         updateFileTree()
     }
-    
+
     // Match Scoring for Search
-    private fun calculateMatchScore(query: String, target: String): Int {
+    private fun calculateMatchScore(
+        query: String,
+        target: String,
+    ): Int {
         if (query.isBlank()) return 0
         val q = query.lowercase()
         val t = target.lowercase()
-        
+
         if (q == t) return 100
         if (t.startsWith(q)) return 90
         // Word boundary match (e.g. "pdf" matches "PdfUtility")
@@ -252,13 +254,16 @@ class WizardViewModel {
     }
 
     // Subsequence Match: "pt" matches "PlatformStorage"
-    private fun subsequenceMatch(query: String, target: String): Boolean {
+    private fun subsequenceMatch(
+        query: String,
+        target: String,
+    ): Boolean {
         if (query.isBlank()) return true
         var queryIdx = 0
         var targetIdx = 0
         val q = query.lowercase()
         val t = target.lowercase()
-        
+
         while (queryIdx < q.length && targetIdx < t.length) {
             if (q[queryIdx] == t[targetIdx]) {
                 queryIdx++
@@ -271,23 +276,25 @@ class WizardViewModel {
     private fun updateFileTree() {
         val allFiles = _indexedFiles.value
         val query = _searchQuery.value
-        
+
         if (query.isNotBlank()) {
             // Search Mode: Scored Flat list
-            val scored = allFiles.map { path ->
-                val name = path.replace("\\", "/").split("/").last()
-                val score = calculateMatchScore(query, name)
-                Triple(path, name, score)
-            }.filter { it.third > 0 }
-            
+            val scored =
+                allFiles.map { path ->
+                    val name = path.replace("\\", "/").split("/").last()
+                    val score = calculateMatchScore(query, name)
+                    Triple(path, name, score)
+                }.filter { it.third > 0 }
+
             // Sort: Score Descending, then Name Ascending, then shorter length preferred
-            _searchResults.value = scored.sortedWith(
-                compareByDescending<Triple<String, String, Int>> { it.third }
-                .thenBy { it.second.length }
-                .thenBy { it.second }
-            ).map { 
-                 FileNode(it.second, it.first, false)
-            }
+            _searchResults.value =
+                scored.sortedWith(
+                    compareByDescending<Triple<String, String, Int>> { it.third }
+                        .thenBy { it.second.length }
+                        .thenBy { it.second },
+                ).map {
+                    FileNode(it.second, it.first, false)
+                }
         } else {
             _searchResults.value = emptyList()
             _fileTree.value = buildTree(allFiles)
@@ -295,71 +302,72 @@ class WizardViewModel {
     }
 
     private fun buildTree(paths: List<String>): List<FileNode> {
-        // Root logic: Find the common project root 
+        // Root logic: Find the common project root
         val rootPath = currentWorkspace?.rootPath ?: return emptyList()
         val rootName = currentWorkspace?.name ?: "Project"
-        
+
         class MutableNode(val name: String, var path: String, val isDir: Boolean) {
             val children = mutableMapOf<String, MutableNode>()
         }
-        
+
         // Normalize paths to be relative to root
         // If path is "E:\Dev\MyProject\src\Main.kt" and root is "E:\Dev\MyProject"
         // Relative is "src\Main.kt"
-        
+
         val rootNode = MutableNode(rootName, rootPath, true)
-        
+
         paths.forEach { fullPath ->
             if (fullPath == rootPath) return@forEach // Skip root itself if listed
-            
+
             // Basic relativity check - simple string replacement for now
             // Ideally use Path.relativize logic but we are in commonMain
             // normalize separators
             val f = fullPath.replace("\\", "/")
             val r = rootPath.replace("\\", "/")
-            
+
             if (f.startsWith(r)) {
                 val relative = f.removePrefix(r).trimStart('/')
                 val segments = relative.split("/").filter { it.isNotEmpty() }
-                
+
                 var current = rootNode
                 segments.forEachIndexed { index, segment ->
                     val isLast = index == segments.size - 1
                     val existing = current.children[segment]
                     if (existing == null) {
-                        val newNode = MutableNode(segment, if(isLast) fullPath else "", !isLast)
+                        val newNode = MutableNode(segment, if (isLast) fullPath else "", !isLast)
                         current.children[segment] = newNode
                         current = newNode
                     } else {
                         current = existing
-                        // If we found a node that was previously implicit (dir) but now is explicit file? 
+                        // If we found a node that was previously implicit (dir) but now is explicit file?
                         // Unlikely in file system. But we should update path if it was empty (implicit dir)
                         if (isLast) current.path = fullPath
                     }
                 }
             }
         }
-        
+
         fun convert(node: MutableNode): FileNode {
-             val childrenNodes = node.children.values
-                 .sortedWith(compareBy({ !it.isDir }, { it.name }))
-                 .map { convert(it) }
-                 
-             return FileNode(
-                 name = node.name,
-                 path = node.path,
-                 isDirectory = node.isDir,
-                 children = childrenNodes,
-                 isExpanded = true // Auto-expand root
-             )
+            val childrenNodes =
+                node.children.values
+                    .sortedWith(compareBy({ !it.isDir }, { it.name }))
+                    .map { convert(it) }
+
+            return FileNode(
+                name = node.name,
+                path = node.path,
+                isDirectory = node.isDir,
+                children = childrenNodes,
+                isExpanded = true, // Auto-expand root
+            )
         }
-        
+
         return listOf(convert(rootNode))
     }
 
     fun openFileTab(path: String) {
         val filename = path.replace("\\", "/").split("/").last()
-        
+
         // Check if already open
         val existing = _tabs.value.find { it.filePath == path }
         if (existing != null) {
@@ -367,26 +375,26 @@ class WizardViewModel {
             _currentStep.value = WizardStep.Chat
             return
         }
-        
+
         // Create new tab
         val newTabId = path.hashCode().absoluteValue.toString() // Stable ID
         // Load content
         scope.launch(Dispatchers.IO) {
             val content = com.infinityai.platform.PlatformStorage.readText(path)
-            // Ideally we store content in a map or re-read? 
+            // Ideally we store content in a map or re-read?
             // For now, let's keep "activeFileContent" logic separate or part of tab?
             // User wants "tab feature to preserve chats".
-            // So content needs to be loaded when tab activates? 
+            // So content needs to be loaded when tab activates?
             // Or just keep _activeFileContent updated when tab switches.
             _activeFileContent.value = content
         }
-        
+
         val newTab = ChatTab(newTabId, filename, path)
         _tabs.value = _tabs.value + newTab
         _activeTabId.value = newTabId
         _currentStep.value = WizardStep.Chat
     }
-    
+
     fun openNewTab() {
         val newId = com.infinityai.platform.PlatformStorage.getCurrentTimeMillis().toString()
         val newTab = ChatTab(newId, "New Chat")
@@ -394,11 +402,11 @@ class WizardViewModel {
         _activeTabId.value = newId
         _activeFileContent.value = null // No file
     }
-    
+
     fun closeTab(tabId: String) {
         val currentTabs = _tabs.value.toMutableList()
         currentTabs.removeAll { it.id == tabId }
-        
+
         if (currentTabs.isEmpty()) {
             // "if user close the only open single chat then open new empty chat"
             val newId = com.infinityai.platform.PlatformStorage.getCurrentTimeMillis().toString()
@@ -406,36 +414,34 @@ class WizardViewModel {
             _activeTabId.value = newId
             _activeFileContent.value = null
         } else {
-             // If we closed the active one, switch to last
-             if (_activeTabId.value == tabId) {
-                 val last = currentTabs.last()
-                 _activeTabId.value = last.id
-                 // Load content if file tab
-                 if (last.filePath != null) {
-                     scope.launch(Dispatchers.IO) {
+            // If we closed the active one, switch to last
+            if (_activeTabId.value == tabId) {
+                val last = currentTabs.last()
+                _activeTabId.value = last.id
+                // Load content if file tab
+                if (last.filePath != null) {
+                    scope.launch(Dispatchers.IO) {
                         _activeFileContent.value = com.infinityai.platform.PlatformStorage.readText(last.filePath)
-                     }
-                 } else {
-                     _activeFileContent.value = null
-                 }
-             }
+                    }
+                } else {
+                    _activeFileContent.value = null
+                }
+            }
         }
         _tabs.value = currentTabs
     }
-    
+
     fun setActiveTab(tabId: String) {
         _activeTabId.value = tabId
         val tab = _tabs.value.find { it.id == tabId }
         if (tab?.filePath != null) {
-             scope.launch(Dispatchers.IO) {
+            scope.launch(Dispatchers.IO) {
                 _activeFileContent.value = com.infinityai.platform.PlatformStorage.readText(tab.filePath)
-             }
+            }
         } else {
             _activeFileContent.value = null
         }
     }
-
-
 
     private val _indexedFiles = MutableStateFlow<List<String>>(emptyList())
     val indexedFiles = _indexedFiles.asStateFlow()
@@ -443,99 +449,103 @@ class WizardViewModel {
     // Indexing State
     sealed class IndexingUiState {
         object Idle : IndexingUiState()
+
         data class Progress(val indexed: Int, val total: Int, val currentFile: String) : IndexingUiState()
+
         object Completed : IndexingUiState()
+
         data class Error(val message: String) : IndexingUiState()
     }
 
     private val _indexingState = MutableStateFlow<IndexingUiState>(IndexingUiState.Idle)
     val indexingState = _indexingState.asStateFlow()
-    
+
     private val _docCount = MutableStateFlow(0)
     val docCount = _docCount.asStateFlow()
-
 
     // Select or Open Project
     fun selectProject(path: String) {
         scope.launch(Dispatchers.IO) {
             val id = path.hashCode().absoluteValue.toString() // Stable-ish ID
             val existing = workspaceRepository.getWorkspaceById(id)
-            
+
             // Setup DB Path
             val appDir = com.infinityai.platform.PlatformStorage.getAppDataDir()
             val dbName = "db_$id.json"
             val dbPath = if (appDir.endsWith("/") || appDir.endsWith("\\")) "${appDir}$dbName" else "$appDir/$dbName"
-            
+
             // Initialize Backend for this project
             val newVectorDb = com.infinityai.backend.indexing.VectorDatabase(dbPath)
             vectorDb = newVectorDb
             indexingService = com.infinityai.backend.indexing.IndexingService(ollamaClient, newVectorDb) { msg -> log(msg) }
-            
+
             if (existing != null) {
                 // Reuse Logic
                 log("Opening existing workspace: ${existing.name}")
                 currentWorkspace = existing.copy(lastOpened = com.infinityai.platform.PlatformStorage.getCurrentTimeMillis())
                 workspaceRepository.saveWorkspace(currentWorkspace!!)
                 _workspaces.value = workspaceRepository.getWorkspaces().sortedByDescending { it.lastOpened }
-                
+
                 // Load DB
                 newVectorDb.load()
                 _docCount.value = newVectorDb.count()
                 _indexedFiles.value = newVectorDb.listFiles()
-                
+
                 // Start Watching
                 fileWatcherService.startWatching(path)
-                
+
                 // Go directly to Chat
                 _currentStep.value = WizardStep.Chat
             } else {
                 // New Project Logic
                 log("Creating new workspace for: $path")
-                val workspace = com.infinityai.domain.ProjectWorkspace(
-                    id = id,
-                    name = path.replace("\\", "/").split("/").last(),
-                    rootPath = path,
-                    embeddingDbPath = dbPath,
-                    lastOpened = com.infinityai.platform.PlatformStorage.getCurrentTimeMillis(),
-                    lastIndexed = 0
-                )
+                val workspace =
+                    com.infinityai.domain.ProjectWorkspace(
+                        id = id,
+                        name = path.replace("\\", "/").split("/").last(),
+                        rootPath = path,
+                        embeddingDbPath = dbPath,
+                        lastOpened = com.infinityai.platform.PlatformStorage.getCurrentTimeMillis(),
+                        lastIndexed = 0,
+                    )
                 currentWorkspace = workspace
                 workspaceRepository.saveWorkspace(workspace)
                 _workspaces.value = workspaceRepository.getWorkspaces().sortedByDescending { it.lastOpened }
-                
+
                 // Start Indexing
                 startIndexingProcess(path)
             }
         }
     }
-    
+
     private suspend fun startIndexingProcess(path: String) {
         _currentStep.value = WizardStep.Indexing
         val accumulatedFiles = mutableListOf<String>()
-        
+
         indexingService?.startIndexing(path)?.collect { status ->
-             when (status) {
+            when (status) {
                 is com.infinityai.backend.indexing.IndexingStatus.Progress -> {
-                    _indexingState.value = IndexingUiState.Progress(
-                        status.filesIndexed, 
-                        status.totalFiles, 
-                        status.currentFile
-                    )
+                    _indexingState.value =
+                        IndexingUiState.Progress(
+                            status.filesIndexed,
+                            status.totalFiles,
+                            status.currentFile,
+                        )
                     if (status.currentFile.isNotEmpty()) {
-                            accumulatedFiles.add(status.currentFile)
+                        accumulatedFiles.add(status.currentFile)
                     }
                 }
                 is com.infinityai.backend.indexing.IndexingStatus.Completed -> {
                     _indexingState.value = IndexingUiState.Completed
                     _indexedFiles.value = accumulatedFiles
                     _docCount.value = vectorDb?.count() ?: 0
-                    
+
                     // Update workspace metadata
                     currentWorkspace = currentWorkspace?.copy(lastIndexed = com.infinityai.platform.PlatformStorage.getCurrentTimeMillis())
                     if (currentWorkspace != null) {
                         workspaceRepository.saveWorkspace(currentWorkspace!!)
                     }
-                    
+
                     // Start Watching after indexing
                     fileWatcherService.startWatching(path)
                 }
@@ -545,29 +555,30 @@ class WizardViewModel {
             }
         }
     }
-    
+
     // Handlers
     private fun handleFileEvent(event: com.infinityai.domain.FileEvent) {
         scope.launch(Dispatchers.IO) {
             log("File Event: $event")
             val service = indexingService ?: return@launch
             when (event) {
-                is com.infinityai.domain.FileEvent.Created, 
-                is com.infinityai.domain.FileEvent.Modified -> {
+                is com.infinityai.domain.FileEvent.Created,
+                is com.infinityai.domain.FileEvent.Modified,
+                -> {
                     val path = if (event is com.infinityai.domain.FileEvent.Created) event.path else (event as com.infinityai.domain.FileEvent.Modified).path
                     log("TODO: Incremental index for $path")
                 }
                 is com.infinityai.domain.FileEvent.Deleted -> {
-                     log("TODO: Remove index for ${event.path}")
+                    log("TODO: Remove index for ${event.path}")
                 }
             }
         }
     }
-    
+
     fun startNewChat() {
         _chatHistory.value = emptyList()
     }
-    
+
     fun refreshProjectContext() {
         val path = currentWorkspace?.rootPath
         if (path != null) {
@@ -579,7 +590,7 @@ class WizardViewModel {
     // Chat State
     private val _chatHistory = MutableStateFlow<List<ChatMessage>>(emptyList())
     val chatHistory = _chatHistory.asStateFlow()
-    
+
     private val _isAnswerLoading = MutableStateFlow(false)
     val isAnswerLoading = _isAnswerLoading.asStateFlow()
 
@@ -590,17 +601,17 @@ class WizardViewModel {
     fun submitQuery(query: String) {
         val userMsg = ChatMessage(query, true)
         val tabId = _activeTabId.value
-        
+
         // Append to active tab
         val currentTabs = _tabs.value.toMutableList()
         val index = currentTabs.indexOfFirst { it.id == tabId }
-        
+
         if (index != -1) {
             val updatedMsgs = currentTabs[index].messages + userMsg
             currentTabs[index] = currentTabs[index].copy(messages = updatedMsgs)
             _tabs.value = currentTabs
         }
-        
+
         _isAnswerLoading.value = true
         internalSubmitQuery(query)
     }
@@ -610,64 +621,70 @@ class WizardViewModel {
             try {
                 // 1. Generate embedding (Always useful for general knowledge)
                 val queryEmbedding = ollamaClient.generateEmbeddings(MODEL_EMBEDDING, query)
-                
+
                 // 2. Determine Context based on Mode
                 val contextText: String
                 val tabId = _activeTabId.value
                 val activeTab = _tabs.value.find { it.id == tabId }
-                
+
                 if (activeTab?.filePath != null) {
                     // --- Code Chat Mode (File Tab) ---
-                    val fileContext = """
+                    val fileContext =
+                        """
                         <context_file path="${activeTab.filePath}">
                         ${_activeFileContent.value}
                         </context_file>
-                    """.trimIndent()
-                    
+                        """.trimIndent()
+
                     // Add related docs?
                     val relatedDocs = vectorDb?.search(queryEmbedding, limit = 5) ?: emptyList()
-                     val relatedContext = relatedDocs.map { 
-                        if (it.filePath != activeTab.filePath) {
-                             """
-                            <related_file path="${it.filePath}">
-                            ${it.content}
-                            </related_file>
-                            """.trimIndent() 
-                        } else ""
-                    }.joinToString("\n")
-                    
+                    val relatedContext =
+                        relatedDocs.map {
+                            if (it.filePath != activeTab.filePath) {
+                                """
+                                <related_file path="${it.filePath}">
+                                ${it.content}
+                                </related_file>
+                                """.trimIndent()
+                            } else {
+                                ""
+                            }
+                        }.joinToString("\n")
+
                     contextText = "$fileContext\n$relatedContext"
-                    
                 } else {
                     // --- Standard Chat Mode ---
-                     val contextDocs = vectorDb?.search(queryEmbedding, limit = 20) ?: emptyList()
-                     
-                     contextText = contextDocs.joinToString("\n") { 
-                        """
-                        <context_file path="${it.filePath}">
-                        ${it.content}
-                        </context_file>
-                        """.trimIndent() 
-                    }
+                    val contextDocs = vectorDb?.search(queryEmbedding, limit = 20) ?: emptyList()
+
+                    contextText =
+                        contextDocs.joinToString("\n") {
+                            """
+                            <context_file path="${it.filePath}">
+                            ${it.content}
+                            </context_file>
+                            """.trimIndent()
+                        }
                 }
-                
+
                 val historyContext = "" // TODO: Use active tab history
                 /*
                 val historyContext = _chatHistory.value.takeLast(10).joinToString("\n") { msg ->
                     if (msg.isUser) "User: ${msg.content}" else "Assistant: ${msg.content}"
                 }
-                */
-                
+                 */
+
                 // Fetch active tab messages
                 // Fetch active tab messages
                 // val tabId = _activeTabId.value // Already defined above
                 val tab = _tabs.value.find { it.id == tabId }
                 val messages = tab?.messages ?: emptyList()
-                val historyStr = messages.takeLast(10).joinToString("\n") { msg ->
-                    if (msg.isUser) "User: ${msg.content}" else "Assistant: ${msg.content}"
-                }
+                val historyStr =
+                    messages.takeLast(10).joinToString("\n") { msg ->
+                        if (msg.isUser) "User: ${msg.content}" else "Assistant: ${msg.content}"
+                    }
 
-                val prompt = """
+                val prompt =
+                    """
                     <system>
                     You are an expert coding assistant designed to help with a large codebase.
                     I will provide you with RELEVANT CODE CONTEXT from the project and the CONVERSATION HISTORY.
@@ -690,13 +707,13 @@ class WizardViewModel {
                     <user_query>
                     $query
                     </user_query>
-                """.trimIndent()
-                
+                    """.trimIndent()
+
                 // 4. Generate answer
                 val answer = ollamaClient.generate(MODEL_CHAT, prompt)
-                
+
                 val aiMsg = ChatMessage(answer, false)
-                
+
                 // Append to active tab
                 val currentTabs = _tabs.value.toMutableList()
                 val index = currentTabs.indexOfFirst { it.id == tabId }
@@ -705,7 +722,6 @@ class WizardViewModel {
                     currentTabs[index] = currentTabs[index].copy(messages = updatedMsgs)
                     _tabs.value = currentTabs
                 }
-                
             } catch (e: Exception) {
                 // handle error
                 log("Error generating response: ${e.stackTraceToString()}")
@@ -715,12 +731,12 @@ class WizardViewModel {
         }
     }
 }
- 
+
 data class ChatMessage(val content: String, val isUser: Boolean, val timestamp: Long = 0)
 
 data class ChatTab(
     val id: String,
     val title: String,
     val filePath: String? = null,
-    val messages: List<ChatMessage> = emptyList()
+    val messages: List<ChatMessage> = emptyList(),
 )

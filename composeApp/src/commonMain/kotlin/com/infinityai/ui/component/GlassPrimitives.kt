@@ -12,7 +12,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.infinityai.ui.theme.GlassBorder
 import com.infinityai.ui.theme.GlassSurface
@@ -21,32 +20,37 @@ import com.infinityai.ui.theme.GlassSurface
 fun GlassSurface(
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(16.dp),
-    content: @Composable BoxScope.() -> Unit
+    content: @Composable BoxScope.() -> Unit,
 ) {
     Box(
-        modifier = modifier
-            .clip(shape)
-            .background(
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        GlassSurface.copy(alpha = 0.7f),
-                        GlassSurface.copy(alpha = 0.3f)
-                    )
+        modifier =
+            modifier
+                .clip(shape)
+                .background(
+                    brush =
+                        Brush.linearGradient(
+                            colors =
+                                listOf(
+                                    GlassSurface.copy(alpha = 0.7f),
+                                    GlassSurface.copy(alpha = 0.3f),
+                                ),
+                        ),
                 )
-            )
-            .border(
-                BorderStroke(
-                    width = 1.dp,
-                    brush = Brush.linearGradient(
-                        colors = listOf(
-                            GlassBorder.copy(alpha = 0.4f),
-                            GlassBorder.copy(alpha = 0.1f)
-                        )
-                    )
+                .border(
+                    BorderStroke(
+                        width = 1.dp,
+                        brush =
+                            Brush.linearGradient(
+                                colors =
+                                    listOf(
+                                        GlassBorder.copy(alpha = 0.4f),
+                                        GlassBorder.copy(alpha = 0.1f),
+                                    ),
+                            ),
+                    ),
+                    shape = shape,
                 ),
-                shape = shape
-            ),
-        content = content
+        content = content,
     )
 }
 
@@ -54,25 +58,28 @@ fun GlassSurface(
 fun GlassCard(
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(20.dp),
-    content: @Composable BoxScope.() -> Unit
+    content: @Composable BoxScope.() -> Unit,
 ) {
     // Slightly more opaque for cards
     Box(
-        modifier = modifier
-            .clip(shape)
-            .background(
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = 0.08f),
-                        Color.White.copy(alpha = 0.02f)
-                    )
+        modifier =
+            modifier
+                .clip(shape)
+                .background(
+                    brush =
+                        Brush.verticalGradient(
+                            colors =
+                                listOf(
+                                    Color.White.copy(alpha = 0.08f),
+                                    Color.White.copy(alpha = 0.02f),
+                                ),
+                        ),
                 )
-            )
-            .border(
-                width = 1.dp,
-                color = Color.White.copy(alpha = 0.1f),
-                shape = shape
-            ),
-        content = content
+                .border(
+                    width = 1.dp,
+                    color = Color.White.copy(alpha = 0.1f),
+                    shape = shape,
+                ),
+        content = content,
     )
 }

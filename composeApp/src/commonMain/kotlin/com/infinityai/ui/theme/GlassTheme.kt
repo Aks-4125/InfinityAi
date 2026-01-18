@@ -1,8 +1,8 @@
 package com.infinityai.ui.theme
 
-import androidx.compose.material.darkColors
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Typography
+import androidx.compose.material.darkColors
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -19,56 +19,64 @@ val GlassAccent = Color(0xFFFF5252) // Soft Red (was Cyan 0xFF00E5FF)
 val GlassTextPrimary = Color(0xFFEEEEEE)
 val GlassTextSecondary = Color(0xFFAAAAAA)
 
-private val DarkColorPalette = darkColors(
-    primary = GlassAccent,
-    background = GlassBackground,
-    surface = GlassSurface,
-    onPrimary = Color.Black,
-    onBackground = GlassTextPrimary,
-    onSurface = GlassTextPrimary
-)
+private val DarkColorPalette =
+    darkColors(
+        primary = GlassAccent,
+        background = GlassBackground,
+        surface = GlassSurface,
+        onPrimary = Color.Black,
+        onBackground = GlassTextPrimary,
+        onSurface = GlassTextPrimary,
+    )
 
 // --- Typography ---
 // Using System fonts as stand-ins for now
-val GlassTypography = Typography(
-    h1 = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Bold,
-        fontSize = 32.sp,
-        color = GlassTextPrimary
-    ),
-    h2 = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Bold,
-        fontSize = 24.sp,
-        color = GlassTextPrimary
-    ),
-    h3 = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Medium,
-        fontSize = 20.sp,
-        color = GlassTextPrimary
-    ),
-    body1 = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Normal,
-        fontSize = 16.sp,
-        color = GlassTextPrimary
-    ),
-    body2 = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Normal,
-        fontSize = 14.sp,
-        color = GlassTextSecondary
-    ),
-    button = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 14.sp
-        // color = GlassTextPrimary -> REMOVED to allow LocalContentColor (e.g. Black on Primary)
+val GlassTypography =
+    Typography(
+        h1 =
+            TextStyle(
+                fontFamily = FontFamily.SansSerif,
+                fontWeight = FontWeight.Bold,
+                fontSize = 32.sp,
+                color = GlassTextPrimary,
+            ),
+        h2 =
+            TextStyle(
+                fontFamily = FontFamily.SansSerif,
+                fontWeight = FontWeight.Bold,
+                fontSize = 24.sp,
+                color = GlassTextPrimary,
+            ),
+        h3 =
+            TextStyle(
+                fontFamily = FontFamily.SansSerif,
+                fontWeight = FontWeight.Medium,
+                fontSize = 20.sp,
+                color = GlassTextPrimary,
+            ),
+        body1 =
+            TextStyle(
+                fontFamily = FontFamily.SansSerif,
+                fontWeight = FontWeight.Normal,
+                fontSize = 16.sp,
+                color = GlassTextPrimary,
+            ),
+        body2 =
+            TextStyle(
+                fontFamily = FontFamily.SansSerif,
+                fontWeight = FontWeight.Normal,
+                fontSize = 14.sp,
+                color = GlassTextSecondary,
+            ),
+        button =
+            TextStyle(
+                fontFamily = FontFamily.SansSerif,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 14.sp,
+                // color = GlassTextPrimary -> REMOVED to allow LocalContentColor (e.g. Black on Primary)
+            ),
+        // Code text style will be handled separately in primitives or markdown renderer
     )
-    // Code text style will be handled separately in primitives or markdown renderer
-)
 
 @Composable
 fun GlassTheme(content: @Composable () -> Unit) {
@@ -76,6 +84,6 @@ fun GlassTheme(content: @Composable () -> Unit) {
         colors = DarkColorPalette,
         typography = GlassTypography,
         shapes = MaterialTheme.shapes, // We will define custom shapes in primitives mainly
-        content = content
+        content = content,
     )
 }

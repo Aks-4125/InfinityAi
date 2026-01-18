@@ -12,7 +12,10 @@ actual object PlatformStorage {
         return appDir.absolutePath
     }
 
-    actual fun writeText(path: String, content: String) {
+    actual fun writeText(
+        path: String,
+        content: String,
+    ) {
         val file = File(path)
         file.parentFile?.mkdirs()
         file.writeText(content)

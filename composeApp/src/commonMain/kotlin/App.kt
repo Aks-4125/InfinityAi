@@ -1,25 +1,12 @@
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.material.Button
-import androidx.compose.material.Icon
-import androidx.compose.material.IconButton
-import androidx.compose.material.Surface
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.MaterialTheme
+import androidx.compose.material.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
-import com.infinityai.ui.theme.DarkColors
-import com.infinityai.ui.theme.LightColors
 import com.infinityai.ui.theme.GlassTheme
 import com.infinityai.ui.wizard.ChatScreen
 import com.infinityai.ui.wizard.IndexingScreen
@@ -58,8 +45,8 @@ fun App(viewModel: WizardViewModel = androidx.compose.runtime.remember { WizardV
                             .align(Alignment.TopEnd)
                             .padding(16.dp)
                             .alpha(0.3f)
-                    ) { ... } 
-                    */
+                    ) { ... }
+                     */
                 }
             }
         }

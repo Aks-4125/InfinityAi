@@ -2,7 +2,6 @@ package com.infinityai.backend
 
 import kotlinx.serialization.InternalSerializationApi
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.SerialName
 
 @InternalSerializationApi
 @Serializable
@@ -38,12 +37,15 @@ data class PullResponse(
     val status: String,
     val digest: String? = null,
     val total: Long? = null,
-    val completed: Long? = null
+    val completed: Long? = null,
 )
 
 sealed class PullProgress {
     data class Status(val status: String) : PullProgress()
+
     data class Downloading(val progress: Double, val status: String) : PullProgress()
+
     object Completed : PullProgress()
+
     data class Error(val message: String) : PullProgress()
 }

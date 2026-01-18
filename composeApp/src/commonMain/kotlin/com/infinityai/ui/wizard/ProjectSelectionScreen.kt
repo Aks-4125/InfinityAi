@@ -23,7 +23,6 @@ import androidx.compose.ui.unit.dp
 import com.infinityai.platform.rememberFilePicker
 import com.infinityai.ui.component.GlassButton
 import com.infinityai.ui.component.GlassCard
-import com.infinityai.ui.component.GlassSurface
 import com.infinityai.ui.component.GlassTextField
 import com.infinityai.ui.theme.GlassTextPrimary
 import com.infinityai.ui.theme.GlassTypography
@@ -36,11 +35,11 @@ fun ProjectSelectionScreen(viewModel: WizardViewModel) {
     Column(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text("Select Project", style = GlassTypography.h2)
         Spacer(Modifier.height(24.dp))
-        
+
         Text("Choose the root folder of your codebase.", style = GlassTypography.body1)
         Spacer(Modifier.height(16.dp))
 
@@ -51,7 +50,7 @@ fun ProjectSelectionScreen(viewModel: WizardViewModel) {
                         value = selectedPath,
                         onValueChange = { selectedPath = it },
                         placeholder = "Project Path",
-                        modifier = Modifier.width(400.dp)
+                        modifier = Modifier.width(400.dp),
                     )
                     Spacer(Modifier.width(16.dp))
                     GlassButton(onClick = {
@@ -63,15 +62,15 @@ fun ProjectSelectionScreen(viewModel: WizardViewModel) {
                         Text("Browse", style = GlassTypography.button)
                     }
                 }
-                
+
                 Spacer(Modifier.height(32.dp))
-                
+
                 GlassButton(
-                    onClick = { 
-                        viewModel.selectProject(selectedPath) 
+                    onClick = {
+                        viewModel.selectProject(selectedPath)
                     },
                     enabled = selectedPath.isNotEmpty(),
-                    modifier = Modifier.width(200.dp)
+                    modifier = Modifier.width(200.dp),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Home, contentDescription = null, tint = GlassTextPrimary)
