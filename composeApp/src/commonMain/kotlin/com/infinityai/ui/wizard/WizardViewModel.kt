@@ -2,13 +2,12 @@ package com.infinityai.ui.wizard
 
 import com.infinityai.backend.OllamaClient
 import com.infinityai.backend.OllamaManager
+import com.infinityai.domain.FileEvent
 import com.infinityai.ui.component.FileNode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.IO
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlin.math.absoluteValue
 
@@ -29,7 +28,7 @@ class WizardViewModel {
 
     fun log(message: String) {
         val entry = "DEBUG: $message"
-        _debugLogs.value = _debugLogs.value + entry
+        _debugLogs.value += entry
         println(entry)
     }
 
@@ -220,7 +219,7 @@ class WizardViewModel {
     val searchQuery = _searchQuery.asStateFlow()
 
     // --- Tabbed Chat State ---
-    private val _tabs = MutableStateFlow<List<ChatTab>>(listOf(ChatTab("default", "New Chat")))
+    private val _tabs = MutableStateFlow(listOf(ChatTab("default", "New Chat")))
     val tabs = _tabs.asStateFlow()
 
     private val _activeTabId = MutableStateFlow("default")
@@ -392,16 +391,12 @@ class WizardViewModel {
         // Load content
         scope.launch(Dispatchers.IO) {
             val content = com.infinityai.platform.PlatformStorage.readText(path)
-            // Ideally we store content in a map or re-read?
-            // For now, let's keep "activeFileContent" logic separate or part of tab?
-            // User wants "tab feature to preserve chats".
-            // So content needs to be loaded when tab activates?
-            // Or just keep _activeFileContent updated when tab switches.
+            log("Loaded file content for $filename")
             _activeFileContent.value = content
         }
 
         val newTab = ChatTab(newTabId, filename, path)
-        _tabs.value = _tabs.value + newTab
+        _tabs.value += newTab
         _activeTabId.value = newTabId
         _currentStep.value = WizardStep.Chat
     }
@@ -409,7 +404,7 @@ class WizardViewModel {
     fun openNewTab() {
         val newId = com.infinityai.platform.PlatformStorage.getCurrentTimeMillis().toString()
         val newTab = ChatTab(newId, "New Chat")
-        _tabs.value = _tabs.value + newTab
+        _tabs.value += newTab
         _activeTabId.value = newId
         _activeFileContent.value = null // No file
     }
@@ -633,18 +628,18 @@ class WizardViewModel {
     }
 
     // Handlers
-    private fun handleFileEvent(event: com.infinityai.domain.FileEvent) {
+    private fun handleFileEvent(event: FileEvent) {
         scope.launch(Dispatchers.IO) {
             log("File Event: $event")
             val service = indexingService ?: return@launch
             when (event) {
-                is com.infinityai.domain.FileEvent.Created,
-                is com.infinityai.domain.FileEvent.Modified,
+                is FileEvent.Created,
+                is FileEvent.Modified,
                 -> {
-                    val path = if (event is com.infinityai.domain.FileEvent.Created) event.path else (event as com.infinityai.domain.FileEvent.Modified).path
+                    val path = if (event is FileEvent.Created) event.path else (event as FileEvent.Modified).path
                     log("TODO: Incremental index for $path")
                 }
-                is com.infinityai.domain.FileEvent.Deleted -> {
+                is FileEvent.Deleted -> {
                     log("TODO: Remove index for ${event.path}")
                 }
             }
@@ -753,7 +748,7 @@ class WizardViewModel {
                     log("Retrieved ${relatedDocs.size} related chunks.")
 
                     val relatedContext =
-                        relatedDocs.map {
+                        relatedDocs.joinToString("\n") {
                             if (it.filePath != activeTab.filePath) {
                                 """
                                 <related_file path="${it.filePath}">
@@ -763,7 +758,7 @@ class WizardViewModel {
                             } else {
                                 ""
                             }
-                        }.joinToString("\n")
+                        }
 
                     contextText = "$fileContext\n$relatedContext"
                 } else {

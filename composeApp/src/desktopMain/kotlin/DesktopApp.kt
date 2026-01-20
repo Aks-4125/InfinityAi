@@ -17,43 +17,49 @@ import org.jetbrains.compose.resources.ExperimentalResourceApi
 import org.jetbrains.compose.resources.painterResource
 
 @OptIn(ExperimentalResourceApi::class)
-fun main() = application {
-    val toolkit = java.awt.Toolkit.getDefaultToolkit()
-    val screenSize = toolkit.screenSize
-    val width = (screenSize.width * 0.7).toInt().dp
-    val height = (screenSize.height * 0.7).toInt().dp
 
-    // Hoisted State
-    val viewModel = remember { WizardViewModel() }
-    val isDarkMode by viewModel.isDarkMode.collectAsState()
-    val isAnswerLoading by viewModel.isAnswerLoading.collectAsState()
+fun main() {
+    // Default rendering (Metal on macOS, DirectX/OpenGL on Windows) works with Compose 1.7.0+
+    // No manual skiko.renderApi flags needed anymore.
+    
+    application {
+        val toolkit = java.awt.Toolkit.getDefaultToolkit()
+        val screenSize = toolkit.screenSize
+        val width = (screenSize.width * 0.7).toInt().dp
+        val height = (screenSize.height * 0.7).toInt().dp
 
-    val state = rememberWindowState(
-        width = width,
-        height = height,
-        position = WindowPosition.Aligned(Alignment.Center)
-    )
+        // Hoisted State
+        val viewModel = remember { WizardViewModel() }
+        val isDarkMode by viewModel.isDarkMode.collectAsState()
+        val isAnswerLoading by viewModel.isAnswerLoading.collectAsState()
 
-    Window(
-        onCloseRequest = ::exitApplication,
-        title = "InfinityAi",
-        state = state,
-        icon = painterResource(Res.drawable.app_icon),
-        undecorated = true,
-        transparent = true
-    ) {
-        // Theme Provider: Wraps the entire window frame content
-        GlassTheme(darkTheme = isDarkMode) {
-            WindowFrame(
-                state = state,
-                title = "InfinityAi",
-                onCloseRequest = ::exitApplication,
-                isThinking = isAnswerLoading
-            ) {
-                App(
-                    viewModel = viewModel,
-                    enableTransparentWindow = true
-                )
+        val state = rememberWindowState(
+            width = width,
+            height = height,
+            position = WindowPosition.Aligned(Alignment.Center)
+        )
+
+        Window(
+            onCloseRequest = ::exitApplication,
+            title = "InfinityAi",
+            state = state,
+            icon = painterResource(Res.drawable.app_icon),
+            undecorated = true,
+            transparent = true
+        ) {
+            // Theme Provider: Wraps the entire window frame content
+            GlassTheme(darkTheme = isDarkMode) {
+                WindowFrame(
+                    state = state,
+                    title = "InfinityAi",
+                    onCloseRequest = ::exitApplication,
+                    isThinking = isAnswerLoading
+                ) {
+                    App(
+                        viewModel = viewModel,
+                        enableTransparentWindow = true
+                    )
+                }
             }
         }
     }
