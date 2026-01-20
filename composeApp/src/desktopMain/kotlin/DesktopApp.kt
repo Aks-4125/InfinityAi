@@ -26,6 +26,7 @@ fun main() = application {
     // Hoisted State
     val viewModel = remember { WizardViewModel() }
     val isDarkMode by viewModel.isDarkMode.collectAsState()
+    val isAnswerLoading by viewModel.isAnswerLoading.collectAsState()
 
     val state = rememberWindowState(
         width = width,
@@ -46,7 +47,8 @@ fun main() = application {
             WindowFrame(
                 state = state,
                 title = "InfinityAi",
-                onCloseRequest = ::exitApplication
+                onCloseRequest = ::exitApplication,
+                isThinking = isAnswerLoading
             ) {
                 App(
                     viewModel = viewModel,

@@ -33,80 +33,146 @@ import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.WindowScope
 import androidx.compose.ui.window.WindowState
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.TileMode
+
 @Composable
 fun WindowScope.WindowFrame(
     state: WindowState,
     title: String,
     onCloseRequest: () -> Unit,
     content: @Composable () -> Unit
+) = WindowFrame(state, title, onCloseRequest, false, content)
+
+@Composable
+fun WindowScope.WindowFrame(
+    state: WindowState,
+    title: String,
+    onCloseRequest: () -> Unit,
+    isThinking: Boolean,
+    content: @Composable () -> Unit
 ) {
-    // Surface with 70% opacity and rounded corners
+    // Surface with 95% opacity and rounded corners
     Surface(
         modifier = Modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.background.copy(alpha = 0.96f),
+        color = MaterialTheme.colorScheme.background.copy(alpha = 0.95f),
         shape = RoundedCornerShape(16.dp),
         border = androidx.compose.foundation.BorderStroke(
             width = 1.dp,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f)
         )
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            // Title Bar
-            WindowDraggableArea {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(40.dp) // Standard title bar height
-                        .padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    // Title
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f)
-                    )
-
-                    // Window Controls
+        Box(modifier = Modifier.fillMaxSize()) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Title Bar
+                WindowDraggableArea {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(40.dp) // Standard title bar height
+                            .padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        WindowControlButton(
-                            icon = Icons.Default.Minimize,
-                            description = "Minimize",
-                            onClick = { state.isMinimized = true }
+                        // Title
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f)
                         )
 
-                        WindowControlButton(
-                            icon = Icons.Default.CropSquare,
-                            description = "Maximize",
-                            onClick = {
-                                state.placement = if (state.placement == WindowPlacement.Maximized) {
-                                    WindowPlacement.Floating
-                                } else {
-                                    WindowPlacement.Maximized
+                        // Window Controls
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            WindowControlButton(
+                                icon = Icons.Default.Minimize,
+                                description = "Minimize",
+                                onClick = { state.isMinimized = true }
+                            )
+
+                            WindowControlButton(
+                                icon = Icons.Default.CropSquare,
+                                description = "Maximize",
+                                onClick = {
+                                    state.placement = if (state.placement == WindowPlacement.Maximized) {
+                                        WindowPlacement.Floating
+                                    } else {
+                                        WindowPlacement.Maximized
+                                    }
                                 }
-                            }
-                        )
+                            )
 
-                        WindowControlButton(
-                            icon = Icons.Default.Close,
-                            description = "Close",
-                            onClick = onCloseRequest,
-                            isCloseButton = true
-                        )
+                            WindowControlButton(
+                                icon = Icons.Default.Close,
+                                description = "Close",
+                                onClick = onCloseRequest,
+                                isCloseButton = true
+                            )
+                        }
                     }
                 }
-            }
 
-            // Main Content
-            Box(modifier = Modifier.fillMaxSize()) {
-                content()
+                // Main Content
+                Box(modifier = Modifier.fillMaxSize()) {
+                    content()
+                }
+            }
+            
+            // Thinking Glow Indicator (Bottom Overlay)
+            if (isThinking) {
+                ThinkingIndicator(modifier = Modifier.align(Alignment.BottomCenter))
             }
         }
     }
+}
+
+@Composable
+private fun ThinkingIndicator(modifier: Modifier = Modifier) {
+    val infiniteTransition = androidx.compose.animation.core.rememberInfiniteTransition()
+    val offsetAnimation = infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 2000f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            animation = androidx.compose.animation.core.tween(2000, easing = androidx.compose.animation.core.LinearEasing),
+            repeatMode = androidx.compose.animation.core.RepeatMode.Restart
+        )
+    )
+
+    val rainbowColors = listOf(
+        Color(0xFFFF0000), // Red
+        Color(0xFFFF7F00), // Orange
+        Color(0xFFFFFF00), // Yellow
+        Color(0xFF00FF00), // Green
+        Color(0xFF0000FF), // Blue
+        Color(0xFF4B0082), // Indigo
+        Color(0xFF9400D3), // Violet
+        Color(0xFFFF0000)  // Red (loop)
+    )
+
+    // Glow Layer
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(4.dp)
+            .background(
+                brush = androidx.compose.ui.graphics.Brush.linearGradient(
+                    colors = rainbowColors,
+                    start = androidx.compose.ui.geometry.Offset(offsetAnimation.value - 1000f, 0f),
+                    end = androidx.compose.ui.geometry.Offset(offsetAnimation.value, 0f),
+                    tileMode = androidx.compose.ui.graphics.TileMode.Mirror
+                )
+            )
+            .blur(8.dp) // Spread the glow upwards
+    )
 }
 
 @Composable

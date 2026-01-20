@@ -189,11 +189,17 @@ private fun RenderBlock(block: MdBlock) {
 
 @Composable
 private fun RenderParagraph(block: Paragraph) {
-    val styledText = remember(block.text) { parseInlineFormatting(block.text) }
+    val codeBackgroundColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+    val codeTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+    
+    val styledText = remember(block.text, codeBackgroundColor, codeTextColor) { 
+        parseInlineFormatting(block.text, codeBackgroundColor, codeTextColor) 
+    }
+    
     SelectionContainer {
         Text(
             text = styledText,
-            style = GlassTypography.bodyLarge.copy(lineHeight = 24.sp), // body1 -> bodyLarge
+            style = GlassTypography.bodyLarge.copy(lineHeight = 24.sp), 
             color = MaterialTheme.colorScheme.onSurface,
         )
     }
@@ -202,10 +208,14 @@ private fun RenderParagraph(block: Paragraph) {
 @Composable
 private fun RenderCodeBlock(block: CodeBlock) {
     val clipboardManager = LocalClipboardManager.current
+    val borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+    val containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.3f)
 
-    GlassCard(
+    androidx.compose.material3.Surface(
         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
         shape = RoundedCornerShape(8.dp),
+        color = containerColor,
+        border = androidx.compose.foundation.BorderStroke(1.dp, borderColor)
     ) {
         Column {
             // Header
@@ -213,22 +223,20 @@ private fun RenderCodeBlock(block: CodeBlock) {
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                        .background(Color.White.copy(alpha = 0.05f)),
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.2f))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (block.language != null) {
                     Text(
                         text = block.language.uppercase(),
-                        style = GlassTypography.labelSmall.copy(fontWeight = FontWeight.Bold), // caption -> labelSmall
+                        style = GlassTypography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 } else {
                     Spacer(Modifier.width(1.dp))
                 }
-
-                // We use a simple text clickable text for now or could use GlassButton
 
                 Row(
                     modifier =
@@ -239,13 +247,13 @@ private fun RenderCodeBlock(block: CodeBlock) {
                 ) {
                     Text(
                         text = "Copy",
-                        style = GlassTypography.labelSmall, // caption -> labelSmall
+                        style = GlassTypography.labelSmall,
                         color = GlassAccent,
                     )
                 }
             }
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.1f)) // Divider -> HorizontalDivider
+            HorizontalDivider(color = borderColor)
 
             // Code
             SelectionContainer {
@@ -264,16 +272,26 @@ private fun RenderCodeBlock(block: CodeBlock) {
 @Composable
 private fun RenderBullet(block: Bullet) {
     Row(modifier = Modifier.padding(start = 8.dp, bottom = 4.dp)) {
-        Text("•", modifier = Modifier.padding(end = 8.dp))
-        val styledText = remember(block.text) { parseInlineFormatting(block.text) }
+        Text("•", modifier = Modifier.padding(end = 8.dp), color = MaterialTheme.colorScheme.onSurface)
+        
+        val codeBackgroundColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+        val codeTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+        val styledText = remember(block.text, codeBackgroundColor, codeTextColor) { 
+             parseInlineFormatting(block.text, codeBackgroundColor, codeTextColor) 
+        }
+        
         SelectionContainer {
-            Text(text = styledText, style = MaterialTheme.typography.bodyLarge) // body1 -> bodyLarge
+            Text(text = styledText, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
         }
     }
 }
 
 // Inline formatting parser
-private fun parseInlineFormatting(text: String): AnnotatedString {
+private fun parseInlineFormatting(
+    text: String, 
+    codeBackgroundColor: Color, 
+    codeTextColor: Color
+): AnnotatedString {
     return buildAnnotatedString {
         var currentIndex = 0
 
@@ -306,7 +324,11 @@ private fun parseInlineFormatting(text: String): AnnotatedString {
                 }
                 value.startsWith("`") -> {
                     val content = value.removePrefix("`").removeSuffix("`")
-                    pushStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = Color(0x20808080)))
+                    pushStyle(SpanStyle(
+                        fontFamily = FontFamily.Monospace, 
+                        background = codeBackgroundColor,
+                        color = codeTextColor
+                    ))
                     append(content)
                     pop()
                 }
