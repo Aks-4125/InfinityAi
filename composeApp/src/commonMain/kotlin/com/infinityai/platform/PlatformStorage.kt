@@ -12,5 +12,7 @@ expect object PlatformStorage {
 
     fun exists(path: String): Boolean
 
+    fun isFile(path: String): Boolean
+
     fun getCurrentTimeMillis(): Long
 }

@@ -75,4 +75,12 @@ actual class VectorDatabase actual constructor(private val storagePath: String) 
     actual fun listFiles(): List<String> {
         return documents.map { it.filePath }.distinct()
     }
+
+    actual fun clear() {
+        documents.clear()
+        val file = File(storagePath)
+        if (file.exists()) {
+            file.delete()
+        }
+    }
 }

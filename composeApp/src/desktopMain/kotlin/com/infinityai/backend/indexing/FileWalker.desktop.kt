@@ -13,7 +13,18 @@ actual class FileWalker {
                 println("FileWalker: Root does not exist")
                 return@withContext emptyList()
             }
+            // Handle single file selection
+            if (root.isFile) {
+                return@withContext listOf(
+                    CodeFile(
+                        path = root.absolutePath,
+                        content = root.readText(),
+                        language = root.extension
+                    )
+                )
+            }
             if (!root.isDirectory) {
+                 // Should not be reached given isFile check above, but for safety
                 println("FileWalker: Root is not a directory")
                 return@withContext emptyList()
             }

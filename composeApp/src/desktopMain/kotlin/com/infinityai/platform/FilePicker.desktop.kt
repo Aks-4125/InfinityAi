@@ -28,6 +28,28 @@ actual class FilePicker {
             null
         }
     }
+
+    actual fun pickFile(): String? {
+        try {
+            UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName())
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+
+        val chooser = JFileChooser()
+        chooser.fileSelectionMode = JFileChooser.FILES_ONLY
+        chooser.dialogTitle = "Select Code File"
+
+        val result = chooser.showOpenDialog(null)
+        return if (result == JFileChooser.APPROVE_OPTION) {
+            val path = chooser.selectedFile.absolutePath
+            println("FilePicker: Selected file path: $path")
+            path
+        } else {
+            println("FilePicker: Selection cancelled")
+            null
+        }
+    }
 }
 
 @Composable

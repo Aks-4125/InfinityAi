@@ -18,6 +18,7 @@ val GlassBorder = Color(0xFFFFFFFF).copy(alpha = 0.15f) // Subtle white border
 val GlassAccent = Color(0xFFFF5252) // Soft Red (was Cyan 0xFF00E5FF)
 val GlassTextPrimary = Color(0xFFEEEEEE)
 val GlassTextSecondary = Color(0xFFAAAAAA)
+val GlassStateError = Color(0xFFCF6679)
 
 private val DarkColorPalette =
     darkColors(

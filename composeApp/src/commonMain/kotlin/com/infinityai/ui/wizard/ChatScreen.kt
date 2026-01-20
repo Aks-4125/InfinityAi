@@ -28,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Send
@@ -103,6 +104,7 @@ fun ChatScreen(viewModel: WizardViewModel) {
         debugLogs = debugLogs,
         onStartNewChat = { viewModel.startNewChat() },
         onRefreshProjectContext = { viewModel.refreshProjectContext() },
+        onClearHistory = { viewModel.clearHistory(true) },
         onOpenFileTab = { viewModel.openFileTab(it) },
         onSetActiveTab = { viewModel.setActiveTab(it) },
         onCloseTab = { viewModel.closeTab(it) },
@@ -132,6 +134,7 @@ fun ChatScreenContent(
     debugLogs: List<String>,
     onStartNewChat: () -> Unit,
     onRefreshProjectContext: () -> Unit,
+    onClearHistory: () -> Unit,
     onOpenFileTab: (String) -> Unit,
     onSetActiveTab: (String) -> Unit,
     onCloseTab: (String) -> Unit,
@@ -178,6 +181,13 @@ fun ChatScreenContent(
                             imageVector = Icons.Default.Refresh,
                             contentDescription = "Refresh Context",
                             tint = com.infinityai.ui.theme.GlassAccent,
+                        )
+                    }
+                    androidx.compose.material.IconButton(onClick = onClearHistory) {
+                        Icon(
+                            imageVector = Icons.Default.Delete,
+                            contentDescription = "Reset Project",
+                            tint = com.infinityai.ui.theme.GlassStateError,
                         )
                     }
                 }
@@ -244,20 +254,22 @@ fun ChatScreenContent(
                     }
                 }
 
-                Spacer(Modifier.height(16.dp))
-                Divider(color = GlassTextSecondary.copy(alpha = 0.2f))
-                Spacer(Modifier.height(8.dp))
+                if (com.infinityai.platform.FeatureDriver.shouldEnableDebugUi) {
+                    Spacer(Modifier.height(16.dp))
+                    Divider(color = GlassTextSecondary.copy(alpha = 0.2f))
+                    Spacer(Modifier.height(8.dp))
 
-                // Debug Logs
-                Text("Debug Logs", style = GlassTypography.button, color = GlassTextSecondary)
-                LazyColumn(modifier = Modifier.height(150.dp).fillMaxWidth()) {
-                    items(debugLogs.takeLast(20).reversed()) { log ->
-                        Text(
-                            text = log,
-                            style = GlassTypography.body2.copy(fontSize = 10.sp),
-                            color = GlassTextSecondary.copy(alpha = 0.7f),
-                            modifier = Modifier.padding(vertical = 2.dp),
-                        )
+                    // Debug Logs
+                    Text("Debug Logs", style = GlassTypography.button, color = GlassTextSecondary)
+                    LazyColumn(modifier = Modifier.height(150.dp).fillMaxWidth()) {
+                        items(debugLogs.takeLast(20).reversed()) { log ->
+                            Text(
+                                text = log,
+                                style = GlassTypography.body2.copy(fontSize = 10.sp),
+                                color = GlassTextSecondary.copy(alpha = 0.7f),
+                                modifier = Modifier.padding(vertical = 2.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -494,6 +506,7 @@ fun ChatScreenPreview() {
         debugLogs = listOf("Log 1", "Log 2"),
         onStartNewChat = {},
         onRefreshProjectContext = {},
+        onClearHistory = {},
         onOpenFileTab = {},
         onSetActiveTab = {},
         onCloseTab = {},

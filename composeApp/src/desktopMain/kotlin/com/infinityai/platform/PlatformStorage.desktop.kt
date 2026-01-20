@@ -30,6 +30,10 @@ actual object PlatformStorage {
         return File(path).exists()
     }
 
+    actual fun isFile(path: String): Boolean {
+        return File(path).isFile
+    }
+
     actual fun getCurrentTimeMillis(): Long {
         return System.currentTimeMillis()
     }

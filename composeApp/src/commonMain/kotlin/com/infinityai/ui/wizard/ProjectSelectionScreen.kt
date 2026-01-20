@@ -20,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.infinityai.platform.FeatureDriver
 import com.infinityai.platform.rememberFilePicker
 import com.infinityai.ui.component.GlassButton
 import com.infinityai.ui.component.GlassCard
@@ -53,13 +54,34 @@ fun ProjectSelectionScreen(viewModel: WizardViewModel) {
                         modifier = Modifier.width(400.dp),
                     )
                     Spacer(Modifier.width(16.dp))
-                    GlassButton(onClick = {
-                        val path = filePicker.pickDirectory()
-                        if (path != null) {
-                            selectedPath = path
+                    if (FeatureDriver.shouldEnableProjectSelection) {
+                        GlassButton(
+                            onClick = {
+                                val path = filePicker.pickDirectory()
+                                if (path != null) {
+                                    selectedPath = path
+                                }
+                            }
+                        ) {
+                            Text("Browse Dir", style = GlassTypography.button)
                         }
-                    }) {
-                        Text("Browse", style = GlassTypography.button)
+                    }
+
+                    if (FeatureDriver.shouldEnableProjectSelection && FeatureDriver.shouldEnableSingleFileSelection) {
+                         Spacer(Modifier.width(16.dp))
+                    }
+
+                    if (FeatureDriver.shouldEnableSingleFileSelection) {
+                        GlassButton(
+                            onClick = {
+                                val path = filePicker.pickFile()
+                                if (path != null) {
+                                    selectedPath = path
+                                }
+                            }
+                        ) {
+                            Text("Select File", style = GlassTypography.button)
+                        }
                     }
                 }
 
@@ -67,7 +89,7 @@ fun ProjectSelectionScreen(viewModel: WizardViewModel) {
 
                 GlassButton(
                     onClick = {
-                        viewModel.selectProject(selectedPath)
+                        viewModel.openPath(selectedPath)
                     },
                     enabled = selectedPath.isNotEmpty(),
                     modifier = Modifier.width(200.dp),
@@ -75,7 +97,7 @@ fun ProjectSelectionScreen(viewModel: WizardViewModel) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Home, contentDescription = null, tint = GlassTextPrimary)
                         Spacer(Modifier.width(8.dp))
-                        Text("Open Project", style = GlassTypography.button)
+                        Text("Open", style = GlassTypography.button)
                     }
                 }
             }

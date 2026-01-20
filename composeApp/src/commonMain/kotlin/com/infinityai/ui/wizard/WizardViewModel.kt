@@ -305,16 +305,27 @@ class WizardViewModel {
         // Root logic: Find the common project root
         val rootPath = currentWorkspace?.rootPath ?: return emptyList()
         val rootName = currentWorkspace?.name ?: "Project"
+        val isSingleFile = com.infinityai.platform.PlatformStorage.isFile(rootPath)
 
         class MutableNode(val name: String, var path: String, val isDir: Boolean) {
             val children = mutableMapOf<String, MutableNode>()
         }
 
-        // Normalize paths to be relative to root
-        // If path is "E:\Dev\MyProject\src\Main.kt" and root is "E:\Dev\MyProject"
-        // Relative is "src\Main.kt"
+        // Context: 'isDir' arg for RootNode
+        val rootNode = MutableNode(rootName, rootPath, !isSingleFile)
 
-        val rootNode = MutableNode(rootName, rootPath, true)
+        if (isSingleFile) {
+            // If it's a single file, we just return the root node as the file
+             return listOf(
+                FileNode(
+                    name = rootNode.name,
+                    path = rootNode.path,
+                    isDirectory = false,
+                    children = emptyList(),
+                    isExpanded = false
+                )
+            )
+        }
 
         paths.forEach { fullPath ->
             if (fullPath == rootPath) return@forEach // Skip root itself if listed
@@ -488,14 +499,20 @@ class WizardViewModel {
 
                 // Load DB
                 newVectorDb.load()
-                _docCount.value = newVectorDb.count()
+                val count = newVectorDb.count()
+                _docCount.value = count
                 _indexedFiles.value = newVectorDb.listFiles()
 
-                // Start Watching
-                fileWatcherService.startWatching(path)
+                if (count == 0) {
+                    log("Existing workspace has 0 indexed files. Forcing re-index.")
+                    startIndexingProcess(path)
+                } else {
+                    // Start Watching
+                    fileWatcherService.startWatching(path)
 
-                // Go directly to Chat
-                _currentStep.value = WizardStep.Chat
+                    // Go directly to Chat
+                    _currentStep.value = WizardStep.Chat
+                }
             } else {
                 // New Project Logic
                 log("Creating new workspace for: $path")
@@ -515,6 +532,65 @@ class WizardViewModel {
                 // Start Indexing
                 startIndexingProcess(path)
             }
+        }
+    }
+
+    fun openPath(path: String) {
+        if (com.infinityai.platform.PlatformStorage.isFile(path)) {
+            selectFile(path)
+        } else {
+            selectProject(path)
+        }
+    }
+
+    // Single File Selection
+    fun selectFile(path: String) {
+        scope.launch(Dispatchers.IO) {
+            val id = path.hashCode().absoluteValue.toString() // Stable-ish ID
+            val fileName = path.replace("\\", "/").split("/").last()
+
+            // Setup DB Path
+            val appDir = com.infinityai.platform.PlatformStorage.getAppDataDir()
+            val dbName = "db_file_$id.json"
+            val dbPath = if (appDir.endsWith("/") || appDir.endsWith("\\")) "${appDir}$dbName" else "$appDir/$dbName"
+
+            // Initialize Backend for this file
+            val newVectorDb = com.infinityai.backend.indexing.VectorDatabase(dbPath)
+            vectorDb = newVectorDb
+            indexingService = com.infinityai.backend.indexing.IndexingService(ollamaClient, newVectorDb) { msg -> log(msg) }
+
+            // Create (or overwrite) workspace for this file selection
+            // We treat it as a "project" but with a single file
+            log("Opening single file workspace: $fileName")
+            val workspace = com.infinityai.domain.ProjectWorkspace(
+                id = id,
+                name = fileName, // Name is filename
+                rootPath = path, // Root is file path
+                embeddingDbPath = dbPath,
+                lastOpened = com.infinityai.platform.PlatformStorage.getCurrentTimeMillis(),
+                lastIndexed = 0
+            )
+
+            currentWorkspace = workspace
+            workspaceRepository.saveWorkspace(workspace)
+            _workspaces.value = workspaceRepository.getWorkspaces().sortedByDescending { it.lastOpened }
+
+             // Load DB
+             newVectorDb.load()
+             val count = newVectorDb.count()
+             _docCount.value = count
+             _indexedFiles.value = newVectorDb.listFiles()
+ 
+             if (count == 0) {
+                 log("Single file workspace has 0 indexed files. Forcing index.")
+                 startIndexingProcess(path)
+             } else {
+                 // Go directly to Chat
+                 _currentStep.value = WizardStep.Chat
+             }
+             
+             // Auto-open the file tab
+             openFileTab(path)
         }
     }
 
@@ -587,6 +663,38 @@ class WizardViewModel {
         }
     }
 
+    fun clearHistory(resetDb: Boolean) {
+        // 1. Clear Chat History (for active tab or all?)
+        // "clear history of project" -> implies all chats for this project workspace?
+        // Current implementation: _chatHistory is legacy? Now we have Tabs.
+        // We should clear messages in ALL tabs or just active?
+        // "History of project" implies everything.
+        // Let's reset tabs to default state.
+        val defaultId = com.infinityai.platform.PlatformStorage.getCurrentTimeMillis().toString()
+        _tabs.value = listOf(ChatTab(defaultId, "New Chat"))
+        _activeTabId.value = defaultId
+        _activeFileContent.value = null
+
+        // 2. Clear DB if requested
+        if (resetDb) {
+            log("Clearing Vector Database and Index...")
+            vectorDb?.clear()
+            _docCount.value = 0
+            _indexedFiles.value = emptyList()
+            _searchResults.value = emptyList()
+            _fileTree.value = emptyList()
+            
+            // Update workspace metadata
+            currentWorkspace = currentWorkspace?.copy(lastIndexed = 0)
+            if (currentWorkspace != null) {
+                workspaceRepository.saveWorkspace(currentWorkspace!!)
+            }
+            log("Project memory reset complete.")
+        } else {
+            log("Chat history cleared.")
+        }
+    }
+
     // Chat State
     private val _chatHistory = MutableStateFlow<List<ChatMessage>>(emptyList())
     val chatHistory = _chatHistory.asStateFlow()
@@ -619,6 +727,9 @@ class WizardViewModel {
     private fun internalSubmitQuery(query: String) {
         scope.launch {
             try {
+                log("--- New Request ---")
+                log("Query: '$query'")
+
                 // 1. Generate embedding (Always useful for general knowledge)
                 val queryEmbedding = ollamaClient.generateEmbeddings(MODEL_EMBEDDING, query)
 
@@ -629,6 +740,7 @@ class WizardViewModel {
 
                 if (activeTab?.filePath != null) {
                     // --- Code Chat Mode (File Tab) ---
+                    log("Mode: Single File (${activeTab.filePath})")
                     val fileContext =
                         """
                         <context_file path="${activeTab.filePath}">
@@ -638,6 +750,8 @@ class WizardViewModel {
 
                     // Add related docs?
                     val relatedDocs = vectorDb?.search(queryEmbedding, limit = 5) ?: emptyList()
+                    log("Retrieved ${relatedDocs.size} related chunks.")
+
                     val relatedContext =
                         relatedDocs.map {
                             if (it.filePath != activeTab.filePath) {
@@ -654,7 +768,9 @@ class WizardViewModel {
                     contextText = "$fileContext\n$relatedContext"
                 } else {
                     // --- Standard Chat Mode ---
+                    log("Mode: Project Search")
                     val contextDocs = vectorDb?.search(queryEmbedding, limit = 20) ?: emptyList()
+                    log("Retrieved ${contextDocs.size} context chunks.")
 
                     contextText =
                         contextDocs.joinToString("\n") {
@@ -666,16 +782,8 @@ class WizardViewModel {
                         }
                 }
 
-                val historyContext = "" // TODO: Use active tab history
-                /*
-                val historyContext = _chatHistory.value.takeLast(10).joinToString("\n") { msg ->
-                    if (msg.isUser) "User: ${msg.content}" else "Assistant: ${msg.content}"
-                }
-                 */
+                log("Context Length: ${contextText.length} chars")
 
-                // Fetch active tab messages
-                // Fetch active tab messages
-                // val tabId = _activeTabId.value // Already defined above
                 val tab = _tabs.value.find { it.id == tabId }
                 val messages = tab?.messages ?: emptyList()
                 val historyStr =
@@ -686,14 +794,17 @@ class WizardViewModel {
                 val prompt =
                     """
                     <system>
-                    You are an expert coding assistant designed to help with a large codebase.
+                    You are an expert Senior Software Engineer and coding assistant designed to help with a large codebase.
                     I will provide you with RELEVANT CODE CONTEXT from the project and the CONVERSATION HISTORY.
                     
                     Instructions:
-                    1. Use the provided <context_file> blocks to answer the question.
-                    2. If the context contains the answer, cite the file name.
-                    3. If the context is insufficient, state that you need more information or specific files.
-                    4. Do not hallucinate code that is not in the context.
+                    1. ANALYZE the provided <context_file> blocks and the User's Query.
+                    2. THINK STEP-BY-STEP. Break down your reasoning logically before providing the final answer.
+                    3. COMPREHENSIVE ANSWER: Provide detailed explanations, not just brief summaries.
+                    4. CITATIONS: When using information from a file, you MUST cite the file name.
+                    5. CODE: If providing code snippets, explain exactly how they work and where they fit.
+                    6. LIMITATIONS: If the context is insufficient, state clearly what is missing and ask for clarification. Do not hallucinate code.
+                    7. FORMATTING: Use Markdown headers, bullet points, and code blocks to make your answer easy to read.
                     </system>
 
                     <code_context>
@@ -709,8 +820,23 @@ class WizardViewModel {
                     </user_query>
                     """.trimIndent()
 
+                // Tokens Estimate (Roughly 4 chars per token)
+                val estTokens = prompt.length / 4
+                log("Est. Prompt Tokens: ~$estTokens")
+//                log("Prompt Preview: ${prompt.take(100).replace("\n", " ")}...")
+
                 // 4. Generate answer
+                log("Sending request to Ollama ($MODEL_CHAT)...")
+                val startTime = com.infinityai.platform.PlatformStorage.getCurrentTimeMillis()
+                
                 val answer = ollamaClient.generate(MODEL_CHAT, prompt)
+                
+                val endTime = com.infinityai.platform.PlatformStorage.getCurrentTimeMillis()
+                val durationMs = endTime - startTime
+                val minutes = durationMs / 1000 / 60
+                val seconds = (durationMs / 1000) % 60
+                
+                log("Response received in $minutes minutes $seconds sec (${answer.length} chars).")
 
                 val aiMsg = ChatMessage(answer, false)
 

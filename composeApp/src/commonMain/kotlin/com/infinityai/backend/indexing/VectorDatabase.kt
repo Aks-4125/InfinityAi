@@ -25,4 +25,6 @@ expect class VectorDatabase(storagePath: String = "vectors.json") {
     fun count(): Int
 
     fun listFiles(): List<String>
+
+    fun clear()
 }
