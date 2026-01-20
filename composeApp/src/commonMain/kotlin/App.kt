@@ -25,16 +25,20 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.unit.dp
 
 @Composable
-fun App(viewModel: WizardViewModel = androidx.compose.runtime.remember { WizardViewModel() }) {
+fun App(
+    viewModel: WizardViewModel = androidx.compose.runtime.remember { WizardViewModel() },
+    enableTransparentWindow: Boolean = false
+) {
     val currentStep by viewModel.currentStep.collectAsState()
     val isDarkMode by viewModel.isDarkMode.collectAsState()
     val currentLanguage by viewModel.currentLanguage.collectAsState()
 
     androidx.compose.runtime.key(currentLanguage) {
-        GlassTheme(darkTheme = isDarkMode) {
+        // Theme is now provided by the platform entry point (DesktopApp / MainActivity)
+
             // Glass applications typically use a dark, rich background
             // We use the LiquidBackground for the immersive effect
-            com.infinityai.ui.component.LiquidBackground {
+            com.infinityai.ui.component.LiquidBackground(enableTransparentBackground = enableTransparentWindow) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     // Main Content
                     when (currentStep) {
@@ -61,6 +65,6 @@ fun App(viewModel: WizardViewModel = androidx.compose.runtime.remember { WizardV
                     }
                 }
             }
-        }
+
     }
 }

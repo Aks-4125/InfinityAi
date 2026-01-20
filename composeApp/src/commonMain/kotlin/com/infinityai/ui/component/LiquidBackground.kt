@@ -21,12 +21,15 @@ import androidx.compose.material3.MaterialTheme
 @Composable
 fun LiquidBackground(
     modifier: Modifier = Modifier,
+    enableTransparentBackground: Boolean = false,
     content: @Composable BoxScope.() -> Unit
 ) {
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background) // Dynamic background
+            .background(
+                if (enableTransparentBackground) Color.Transparent else MaterialTheme.colorScheme.background
+            ) // Dynamic background
     ) {
         // Blobs
         LiquidBlob(

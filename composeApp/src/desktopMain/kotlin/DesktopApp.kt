@@ -1,31 +1,58 @@
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.WindowPlacement
+import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import com.infinityai.ui.theme.GlassTheme
+import com.infinityai.ui.window.WindowFrame
+import com.infinityai.ui.wizard.WizardViewModel
 import infinityai.composeapp.generated.resources.Res
 import infinityai.composeapp.generated.resources.app_icon
 import org.jetbrains.compose.resources.ExperimentalResourceApi
 import org.jetbrains.compose.resources.painterResource
 
 @OptIn(ExperimentalResourceApi::class)
-fun main() =
-    application {
-        val toolkit = java.awt.Toolkit.getDefaultToolkit()
-        val screenSize = toolkit.screenSize
-        val width = (screenSize.width * 0.7).toInt().dp
-        val height = (screenSize.height * 0.7).toInt().dp
+fun main() = application {
+    val toolkit = java.awt.Toolkit.getDefaultToolkit()
+    val screenSize = toolkit.screenSize
+    val width = (screenSize.width * 0.7).toInt().dp
+    val height = (screenSize.height * 0.7).toInt().dp
 
-        val state = rememberWindowState(
-            width = width,
-            height = height,
-            position = androidx.compose.ui.window.WindowPosition.Aligned(androidx.compose.ui.Alignment.Center)
-        )
-        Window(
-            onCloseRequest = ::exitApplication,
-            title = "InfinityAi",
-            state = state,
-            icon = painterResource(Res.drawable.app_icon)
-        ) {
-            App()
+    // Hoisted State
+    val viewModel = remember { WizardViewModel() }
+    val isDarkMode by viewModel.isDarkMode.collectAsState()
+
+    val state = rememberWindowState(
+        width = width,
+        height = height,
+        position = WindowPosition.Aligned(Alignment.Center)
+    )
+
+    Window(
+        onCloseRequest = ::exitApplication,
+        title = "InfinityAi",
+        state = state,
+        icon = painterResource(Res.drawable.app_icon),
+        undecorated = true,
+        transparent = true
+    ) {
+        // Theme Provider: Wraps the entire window frame content
+        GlassTheme(darkTheme = isDarkMode) {
+            WindowFrame(
+                state = state,
+                title = "InfinityAi",
+                onCloseRequest = ::exitApplication
+            ) {
+                App(
+                    viewModel = viewModel,
+                    enableTransparentWindow = true
+                )
+            }
         }
     }
+}
