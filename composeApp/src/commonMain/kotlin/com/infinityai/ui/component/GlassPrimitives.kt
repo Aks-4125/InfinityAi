@@ -1,4 +1,4 @@
-package com.infinityai.ui.component
+ package com.infinityai.ui.component
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -13,15 +13,16 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.dp
-import com.infinityai.ui.theme.GlassBorder
-import com.infinityai.ui.theme.GlassSurface
-
 @Composable
 fun GlassSurface(
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(16.dp),
+    alpha: Float = 0.5f,
     content: @Composable BoxScope.() -> Unit,
 ) {
+    val surfaceColor = androidx.compose.material3.MaterialTheme.colorScheme.surface
+    val borderColor = androidx.compose.material3.MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f)
+
     Box(
         modifier =
             modifier
@@ -31,9 +32,11 @@ fun GlassSurface(
                         Brush.linearGradient(
                             colors =
                                 listOf(
-                                    GlassSurface.copy(alpha = 0.7f),
-                                    GlassSurface.copy(alpha = 0.3f),
+                                    surfaceColor.copy(alpha = alpha),
+                                    surfaceColor.copy(alpha = alpha * 0.4f),
                                 ),
+                            start = androidx.compose.ui.geometry.Offset.Zero,
+                            end = androidx.compose.ui.geometry.Offset.Infinite,
                         ),
                 )
                 .border(
@@ -43,8 +46,8 @@ fun GlassSurface(
                             Brush.linearGradient(
                                 colors =
                                     listOf(
-                                        GlassBorder.copy(alpha = 0.4f),
-                                        GlassBorder.copy(alpha = 0.1f),
+                                        borderColor,
+                                        borderColor.copy(alpha = 0.05f),
                                     ),
                             ),
                     ),
@@ -57,29 +60,45 @@ fun GlassSurface(
 @Composable
 fun GlassCard(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(20.dp),
+    shape: Shape = RoundedCornerShape(24.dp),
     content: @Composable BoxScope.() -> Unit,
 ) {
-    // Slightly more opaque for cards
-    Box(
-        modifier =
-            modifier
+    Box(modifier = modifier) {
+        // Background blur simulation (fills size of content)
+        Box(
+            modifier = Modifier
+                .matchParentSize()
                 .clip(shape)
                 .background(
-                    brush =
-                        Brush.verticalGradient(
-                            colors =
-                                listOf(
-                                    Color.White.copy(alpha = 0.08f),
-                                    Color.White.copy(alpha = 0.02f),
-                                ),
-                        ),
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.15f),
+                            Color.White.copy(alpha = 0.05f),
+                            Color.White.copy(alpha = 0.02f)
+                        )
+                    )
                 )
+        )
+
+        // Glass surface with Elevation and Border
+        androidx.compose.material3.Card(
+            modifier = Modifier
                 .border(
-                    width = 1.dp,
-                    color = Color.White.copy(alpha = 0.1f),
-                    shape = shape,
+                    width = 1.5.dp,
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.4f),
+                            Color.White.copy(alpha = 0.1f),
+                            Color.White.copy(alpha = 0.6f)
+                        )
+                    ),
+                    shape = shape
                 ),
-        content = content,
-    )
+            colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = Color.Transparent),
+            elevation = androidx.compose.material3.CardDefaults.cardElevation(defaultElevation = 12.dp),
+            shape = shape
+        ) {
+            Box(content = content)
+        }
+    }
 }

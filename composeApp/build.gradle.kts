@@ -15,7 +15,7 @@ kotlin {
             dependencies {
                 implementation(compose.runtime)
                 implementation(compose.foundation)
-                implementation(compose.material)
+                implementation(compose.material3)
                 implementation(compose.materialIconsExtended)
                 implementation(compose.ui)
                 implementation(compose.components.resources)
@@ -59,13 +59,13 @@ compose.desktop {
             vendor = "InfinityAi"
 
             macOS {
-                // iconFile.set(project.file("src/desktopMain/resources/icon.icns"))
+                iconFile.set(project.file("src/commonMain/composeResources/files/mac.icns"))
                 bundleID = "com.infinityai.desktop"
                 dockName = "InfinityAi"
             }
 
             windows {
-                // iconFile.set(project.file("src/desktopMain/resources/icon.ico"))
+                iconFile.set(project.file("src/commonMain/composeResources/files/win.ico"))
                 menuGroup = "InfinityAi"
                 perUserInstall = true
             }

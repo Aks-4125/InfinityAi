@@ -9,8 +9,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.Icon
-import androidx.compose.material.Text
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.List
 import androidx.compose.runtime.Composable
@@ -21,8 +21,7 @@ import androidx.compose.ui.unit.sp
 import com.infinityai.domain.ProjectWorkspace
 import com.infinityai.ui.component.GlassCard
 import com.infinityai.ui.theme.GlassAccent
-import com.infinityai.ui.theme.GlassTextPrimary
-import com.infinityai.ui.theme.GlassTextSecondary
+import androidx.compose.material3.MaterialTheme
 import com.infinityai.ui.theme.GlassTypography
 
 @Composable
@@ -35,15 +34,17 @@ fun ProjectHistoryList(
         modifier = Modifier.fillMaxWidth(),
     ) {
         items(workspaces) { workspace ->
-            GlassCard(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable { onSelect(workspace) },
-                shape = RoundedCornerShape(12.dp),
+            com.infinityai.ui.component.GlassSurface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onSelect(workspace) },
+                shape = RoundedCornerShape(24.dp),
+                alpha = 0.3f // Light bubble effect
             ) {
                 Row(
-                    modifier = Modifier.padding(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 16.dp, horizontal = 20.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
@@ -56,7 +57,7 @@ fun ProjectHistoryList(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = workspace.name,
-                            style = GlassTypography.body1.copy(color = GlassTextPrimary),
+                            style = GlassTypography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
                         )
                         DisplayPath(workspace.rootPath)
                     }
@@ -72,7 +73,7 @@ fun ProjectHistoryList(
 private fun DisplayPath(path: String) {
     Text(
         text = path,
-        style = GlassTypography.caption.copy(color = GlassTextSecondary),
+        style = GlassTypography.labelSmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
         maxLines = 1,
         modifier = Modifier.padding(top = 2.dp),
     )
@@ -84,6 +85,6 @@ private fun DisplayTime(timestamp: Long) {
     // For now simple placeholder or basic formatting
     Text(
         text = "Recently",
-        style = GlassTypography.caption.copy(fontSize = 10.sp, color = GlassTextSecondary),
+        style = GlassTypography.labelSmall.copy(fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant),
     )
 }

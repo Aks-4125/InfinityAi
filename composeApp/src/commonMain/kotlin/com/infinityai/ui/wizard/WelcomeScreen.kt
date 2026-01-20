@@ -9,9 +9,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.Icon
-import androidx.compose.material.Text
-import androidx.compose.material.TextButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.runtime.Composable
@@ -23,8 +23,8 @@ import androidx.compose.ui.unit.dp
 import com.infinityai.ui.component.GlassButton
 import com.infinityai.ui.component.GlassSurface
 import com.infinityai.ui.theme.GlassAccent
-import com.infinityai.ui.theme.GlassTextPrimary
-import com.infinityai.ui.theme.GlassTextSecondary
+import androidx.compose.material3.MaterialTheme
+import com.infinityai.ui.theme.GlassAccent
 import com.infinityai.ui.theme.GlassTypography
 import infinityai.composeapp.generated.resources.Res
 import infinityai.composeapp.generated.resources.welcome_button
@@ -49,22 +49,22 @@ fun WelcomeScreen(viewModel: WizardViewModel) {
             ) {
                 Text(
                     text = stringResource(Res.string.welcome_title),
-                    style = GlassTypography.h1,
-                    color = GlassTextPrimary,
+                    style = GlassTypography.headlineLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
                 Spacer(Modifier.height(16.dp))
                 Text(
                     text = stringResource(Res.string.welcome_subtitle),
-                    style = GlassTypography.body1,
-                    color = GlassTextSecondary,
+                    style = GlassTypography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(48.dp))
 
                 GlassButton(onClick = { viewModel.nextStep() }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Add, contentDescription = null, tint = GlassTextPrimary)
+                        Icon(Icons.Default.Add, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface)
                         Spacer(Modifier.width(8.dp))
-                        Text(stringResource(Res.string.welcome_button), style = GlassTypography.button)
+                        Text(stringResource(Res.string.welcome_button), style = GlassTypography.labelLarge)
                     }
                 }
 
@@ -73,11 +73,11 @@ fun WelcomeScreen(viewModel: WizardViewModel) {
                 // Language Switcher
                 Row {
                     TextButton(onClick = { viewModel.setLanguage("en") }) {
-                        Text("English", color = if (currentLanguage == "en") GlassAccent else GlassTextSecondary)
+                        Text("English", color = if (currentLanguage == "en") GlassAccent else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Spacer(Modifier.width(8.dp))
                     TextButton(onClick = { viewModel.setLanguage("fr") }) {
-                        Text("Français", color = if (currentLanguage == "fr") GlassAccent else GlassTextSecondary)
+                        Text("Français", color = if (currentLanguage == "fr") GlassAccent else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -88,7 +88,7 @@ fun WelcomeScreen(viewModel: WizardViewModel) {
             Spacer(Modifier.width(24.dp))
             GlassSurface(modifier = Modifier.width(350.dp).fillMaxHeight()) {
                 Column(modifier = Modifier.padding(24.dp)) {
-                    Text("Recent Projects", style = GlassTypography.h3, color = GlassTextPrimary)
+                    Text("Recent Projects", style = GlassTypography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
                     Spacer(Modifier.height(16.dp))
                     ProjectHistoryList(workspaces) { workspace ->
                         viewModel.selectProject(workspace.rootPath)

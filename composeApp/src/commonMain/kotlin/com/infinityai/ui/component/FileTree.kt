@@ -19,8 +19,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.rememberScrollbarAdapter
-import androidx.compose.material.Icon
-import androidx.compose.material.Text
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Folder
@@ -38,8 +38,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.infinityai.ui.theme.GlassTextPrimary
-import com.infinityai.ui.theme.GlassTextSecondary
+import androidx.compose.material3.MaterialTheme
 import com.infinityai.ui.theme.GlassTypography
 
 data class FileNode(
@@ -143,14 +142,14 @@ fun FileTreeItem(
                     Icons.Default.Description
                 }
 
-            val tint = if (node.isDirectory) Color(0xFFE6DB74) else GlassTextSecondary
+            val tint = if (node.isDirectory) Color(0xFFE6DB74) else MaterialTheme.colorScheme.onSurfaceVariant
 
             // Disclosure triangle for dirs
             if (node.isDirectory) {
                 Icon(
                     imageVector = if (expanded) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowRight,
                     contentDescription = null,
-                    tint = GlassTextSecondary,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(16.dp),
                 )
             } else {
@@ -170,8 +169,8 @@ fun FileTreeItem(
 
             Text(
                 text = node.name,
-                style = GlassTypography.body2,
-                color = GlassTextPrimary,
+                style = GlassTypography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

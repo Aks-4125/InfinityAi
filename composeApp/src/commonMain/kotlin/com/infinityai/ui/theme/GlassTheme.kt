@@ -1,8 +1,8 @@
 package com.infinityai.ui.theme
 
-import androidx.compose.material.MaterialTheme
-import androidx.compose.material.Typography
-import androidx.compose.material.darkColors
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -12,79 +12,102 @@ import androidx.compose.ui.unit.sp
 
 // --- Colors ---
 
-val GlassBackground = Color(0xFF0F111A) // Deep charcoal/blue
-val GlassSurface = Color(0xFF1E212B) // Slightly lighter
-val GlassBorder = Color(0xFFFFFFFF).copy(alpha = 0.15f) // Subtle white border
-val GlassAccent = Color(0xFFFF5252) // Soft Red (was Cyan 0xFF00E5FF)
-val GlassTextPrimary = Color(0xFFEEEEEE)
-val GlassTextSecondary = Color(0xFFAAAAAA)
-val GlassStateError = Color(0xFFCF6679)
+// --- Colors ---
 
-private val DarkColorPalette =
-    darkColors(
+val GlassBackgroundDark = Color(0xFF0A0C14)
+val GlassSurfaceDark = Color(0xFF161922)
+val GlassBorderDark = Color(0xFFFFFFFF).copy(alpha = 0.25f)
+val GlassTextPrimaryDark = Color(0xFFF2F2F2)
+val GlassTextSecondaryDark = Color(0xFFB0B3BE)
+
+val GlassBackgroundLight = Color(0xFFF0F2F5) // Soft gray-blueish white
+val GlassSurfaceLight = Color(0xFFFFFFFF)
+val GlassBorderLight = Color(0xFF000000).copy(alpha = 0.1f)
+val GlassTextPrimaryLight = Color(0xFF1C1B1F) // Almost black
+val GlassTextSecondaryLight = Color(0xFF5E5E62)
+
+val GlassAccent = Color(0xFF6C63FF)
+val GlassAccentSecondary = Color(0xFF00E5FF)
+val GlassStateError = Color(0xFFFF5252)
+val GlassSuccess = Color(0xFF507652) // Camo Green
+
+private val DarkColorScheme =
+    darkColorScheme(
         primary = GlassAccent,
-        background = GlassBackground,
-        surface = GlassSurface,
-        onPrimary = Color.Black,
-        onBackground = GlassTextPrimary,
-        onSurface = GlassTextPrimary,
+        background = GlassBackgroundDark,
+        surface = GlassSurfaceDark,
+        onPrimary = Color.White,
+        onBackground = GlassTextPrimaryDark,
+        onSurface = GlassTextPrimaryDark,
+        secondary = GlassAccentSecondary,
+        onSurfaceVariant = GlassTextSecondaryDark, // Mapped for secondary text
+    )
+
+private val LightColorScheme =
+    darkColorScheme( // Using darkColorScheme factory to force specific colors, or standard lightColorScheme
+        primary = GlassAccent,
+        background = GlassBackgroundLight,
+        surface = GlassSurfaceLight,
+        onPrimary = Color.White,
+        onBackground = GlassTextPrimaryLight,
+        onSurface = GlassTextPrimaryLight,
+        secondary = GlassAccentSecondary,
+        onSurfaceVariant = GlassTextSecondaryLight, // Mapped for secondary text
     )
 
 // --- Typography ---
-// Using System fonts as stand-ins for now
+// Removed hardcoded colors to allow MaterialTheme to control them via LocalContentColor or the ColorScheme
 val GlassTypography =
     Typography(
-        h1 =
+        headlineLarge =
             TextStyle(
                 fontFamily = FontFamily.SansSerif,
                 fontWeight = FontWeight.Bold,
                 fontSize = 32.sp,
-                color = GlassTextPrimary,
             ),
-        h2 =
+        headlineMedium =
             TextStyle(
                 fontFamily = FontFamily.SansSerif,
                 fontWeight = FontWeight.Bold,
                 fontSize = 24.sp,
-                color = GlassTextPrimary,
             ),
-        h3 =
+        headlineSmall =
             TextStyle(
                 fontFamily = FontFamily.SansSerif,
                 fontWeight = FontWeight.Medium,
                 fontSize = 20.sp,
-                color = GlassTextPrimary,
             ),
-        body1 =
+        bodyLarge =
             TextStyle(
                 fontFamily = FontFamily.SansSerif,
                 fontWeight = FontWeight.Normal,
                 fontSize = 16.sp,
-                color = GlassTextPrimary,
             ),
-        body2 =
+        bodyMedium =
             TextStyle(
                 fontFamily = FontFamily.SansSerif,
                 fontWeight = FontWeight.Normal,
                 fontSize = 14.sp,
-                color = GlassTextSecondary,
             ),
-        button =
+        labelLarge =
             TextStyle(
                 fontFamily = FontFamily.SansSerif,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 14.sp,
-                // color = GlassTextPrimary -> REMOVED to allow LocalContentColor (e.g. Black on Primary)
             ),
-        // Code text style will be handled separately in primitives or markdown renderer
     )
 
 @Composable
-fun GlassTheme(content: @Composable () -> Unit) {
+fun GlassTheme(
+    darkTheme: Boolean = true,
+    content: @Composable () -> Unit
+) {
+    val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
+
     MaterialTheme(
-        colors = DarkColorPalette,
+        colorScheme = colorScheme,
         typography = GlassTypography,
-        shapes = MaterialTheme.shapes, // We will define custom shapes in primitives mainly
+        shapes = MaterialTheme.shapes,
         content = content,
     )
 }

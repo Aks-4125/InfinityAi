@@ -10,21 +10,21 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material.Icon
-import androidx.compose.material.Text
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import androidx.compose.material3.MaterialTheme
 import com.infinityai.ui.theme.GlassAccent
-import com.infinityai.ui.theme.GlassTextPrimary
-import com.infinityai.ui.theme.GlassTextSecondary
 import com.infinityai.ui.theme.GlassTypography
 
 @Composable
@@ -48,7 +48,7 @@ fun GlassTextField(
                 Icon(
                     imageVector = leadingIcon,
                     contentDescription = null,
-                    tint = GlassTextSecondary,
+                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                     modifier = Modifier.padding(end = 12.dp),
                 )
             }
@@ -57,13 +57,13 @@ fun GlassTextField(
                 if (value.isEmpty()) {
                     Text(
                         text = placeholder,
-                        style = GlassTypography.body1.copy(color = GlassTextSecondary),
+                        style = GlassTypography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)),
                     )
                 }
                 BasicTextField(
                     value = value,
                     onValueChange = onValueChange,
-                    textStyle = GlassTypography.body1.copy(color = GlassTextPrimary),
+                    textStyle = GlassTypography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
                     cursorBrush = SolidColor(GlassAccent),
                     singleLine = true,
                 )
@@ -86,26 +86,40 @@ fun GlassButton(
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
 
-    // Hover effect: brighter background
-    val backgroundColor =
-        if (isHovered && enabled) {
-            GlassAccent.copy(alpha = 0.2f)
+    // Hover effect: brighter background or gradient
+    val backgroundBrush =
+        if (enabled) {
+            if (isHovered) {
+                Brush.horizontalGradient(
+                    colors = listOf(
+                        GlassAccent.copy(alpha = 0.8f),
+                        com.infinityai.ui.theme.GlassAccentSecondary.copy(alpha = 0.8f)
+                    )
+                )
+            } else {
+                 Brush.horizontalGradient(
+                    colors = listOf(
+                         GlassAccent.copy(alpha = 0.3f),
+                         com.infinityai.ui.theme.GlassAccentSecondary.copy(alpha = 0.3f)
+                    )
+                )
+            }
         } else {
-            Color.Transparent
+            SolidColor(Color.Transparent)
         }
 
     GlassCard(
         modifier =
             modifier
-                .clip(RoundedCornerShape(12.dp))
-                .background(backgroundColor)
+                .clip(RoundedCornerShape(50)) // Pill shape
+                .background(backgroundBrush)
                 .clickable(
                     interactionSource = interactionSource,
                     indication = null,
                     enabled = enabled,
                     onClick = onClick,
                 ),
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(50),
     ) {
         Box(
             modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),

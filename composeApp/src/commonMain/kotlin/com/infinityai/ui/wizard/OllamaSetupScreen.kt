@@ -7,11 +7,19 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.Button
-import androidx.compose.material.CircularProgressIndicator
-import androidx.compose.material.LinearProgressIndicator
-import androidx.compose.material.MaterialTheme
-import androidx.compose.material.Text
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Refresh
+import com.infinityai.ui.component.GlassButton
+import com.infinityai.ui.theme.GlassTypography
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -41,56 +49,78 @@ fun OllamaSetupScreen(viewModel: WizardViewModel) {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text("Ollama Setup", style = MaterialTheme.typography.h4)
+        Text("Ollama Setup", style = GlassTypography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
         Spacer(Modifier.height(24.dp))
 
         when (status) {
             is OllamaStatus.Checking -> {
                 CircularProgressIndicator()
-                Text("Checking Ollama status...")
+                Spacer(Modifier.height(16.dp))
+                Text("Checking Ollama status...", color = MaterialTheme.colorScheme.onSurface)
             }
             is OllamaStatus.Running -> {
-                Text("✅ Ollama Service is running", color = Color.Green)
+                Text("✅ Ollama Service is running", color = com.infinityai.ui.theme.GlassSuccess)
                 Spacer(Modifier.height(8.dp))
-                Text("✅ Model 'deepseek-r1:14b' detected ready", color = Color.Green)
+                Text("✅ Model 'deepseek-r1:14b' detected ready", color = com.infinityai.ui.theme.GlassSuccess)
                 Spacer(Modifier.height(24.dp))
-                Button(onClick = { viewModel.nextStep() }) {
-                    Text("Next: Select Project")
+                GlassButton(onClick = { viewModel.nextStep() }) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Next: Select Project", style = GlassTypography.labelLarge)
+                        Spacer(Modifier.width(8.dp))
+                        Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface)
+                    }
                 }
             }
             is OllamaStatus.NotRunning -> {
-                Text("Ollama is installed but not running.")
+                Text("Ollama is installed but not running.", color = MaterialTheme.colorScheme.onSurface)
                 Spacer(Modifier.height(16.dp))
-                Button(onClick = { viewModel.startOllama() }) {
-                    Text("Start Ollama")
+                GlassButton(onClick = { viewModel.startOllama() }) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.PlayArrow, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Start Ollama", style = GlassTypography.labelLarge)
+                    }
                 }
             }
             is OllamaStatus.Installing -> {
                 CircularProgressIndicator()
-                Text("Starting Ollama...")
+                Spacer(Modifier.height(16.dp))
+                Text("Starting Ollama...", color = MaterialTheme.colorScheme.onSurface)
             }
             is OllamaStatus.NotInstalled -> {
                 Text("Ollama was not found on your system.", color = Color.Red)
                 Spacer(Modifier.height(8.dp))
-                Button(onClick = {
+                GlassButton(onClick = {
                     try {
                         java.awt.Desktop.getDesktop().browse(java.net.URI("https://ollama.com/download"))
                     } catch (e: Exception) {
                         e.printStackTrace()
                     }
                 }) {
-                    Text("Download Installer from Website")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Download, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Download Installer", style = GlassTypography.labelLarge)
+                    }
                 }
                 Spacer(Modifier.height(16.dp))
-                Button(onClick = { viewModel.retryCheck() }) {
-                    Text("I have installed it, check again")
+                GlassButton(onClick = { viewModel.retryCheck() }) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Refresh, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Check Again", style = GlassTypography.labelLarge)
+                    }
                 }
             }
             is OllamaStatus.ModelMissing -> {
-                Text("Ollama is running, but 'deepseek-r1:14b' is missing.")
+                Text("Ollama is running, but 'deepseek-r1:14b' is missing.", color = MaterialTheme.colorScheme.onSurface)
                 Spacer(Modifier.height(16.dp))
-                Button(onClick = { viewModel.downloadModel() }) {
-                    Text("Download Model (~9GB)")
+                GlassButton(onClick = { viewModel.downloadModel() }) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Download, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Download Model (~9GB)", style = GlassTypography.labelLarge)
+                    }
                 }
             }
             is OllamaStatus.DownloadingModel -> {
@@ -123,7 +153,7 @@ fun OllamaSetupScreen(viewModel: WizardViewModel) {
                 Spacer(Modifier.height(8.dp))
                 Text("${(downloadProgress * 100).toInt()}%")
                 Spacer(Modifier.height(4.dp))
-                Text(downloadMessage, style = MaterialTheme.typography.caption)
+                Text(downloadMessage, style = MaterialTheme.typography.bodySmall)
             }
         }
     }

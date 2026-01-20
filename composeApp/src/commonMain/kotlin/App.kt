@@ -1,7 +1,5 @@
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material.MaterialTheme
-import androidx.compose.material.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -16,6 +14,16 @@ import com.infinityai.ui.wizard.WelcomeScreen
 import com.infinityai.ui.wizard.WizardStep
 import com.infinityai.ui.wizard.WizardViewModel
 
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.unit.dp
+
 @Composable
 fun App(viewModel: WizardViewModel = androidx.compose.runtime.remember { WizardViewModel() }) {
     val currentStep by viewModel.currentStep.collectAsState()
@@ -23,10 +31,10 @@ fun App(viewModel: WizardViewModel = androidx.compose.runtime.remember { WizardV
     val currentLanguage by viewModel.currentLanguage.collectAsState()
 
     androidx.compose.runtime.key(currentLanguage) {
-        GlassTheme {
+        GlassTheme(darkTheme = isDarkMode) {
             // Glass applications typically use a dark, rich background
-            // We use the theme's background color for the main surface
-            Surface(color = MaterialTheme.colors.background) {
+            // We use the LiquidBackground for the immersive effect
+            com.infinityai.ui.component.LiquidBackground {
                 Box(modifier = Modifier.fillMaxSize()) {
                     // Main Content
                     when (currentStep) {
@@ -37,16 +45,20 @@ fun App(viewModel: WizardViewModel = androidx.compose.runtime.remember { WizardV
                         WizardStep.Chat -> ChatScreen(viewModel)
                     }
 
-                    // Theme Toggle Overlay (hidden for now as Glass is Dark-only)
-                    /*
+                    // Theme Toggle Overlay
                     IconButton(
                         onClick = { viewModel.toggleTheme() },
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .padding(16.dp)
-                            .alpha(0.3f)
-                    ) { ... }
-                     */
+                            .alpha(0.6f) // Translucent as requested
+                    ) {
+                        Icon(
+                            imageVector = if (isDarkMode) Icons.Default.LightMode else Icons.Default.DarkMode,
+                            contentDescription = "Toggle Theme",
+                            tint = androidx.compose.material3.MaterialTheme.colorScheme.onSurface, // Updated to use dynamic theme color
+                        )
+                    }
                 }
             }
         }

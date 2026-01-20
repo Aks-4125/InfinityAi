@@ -17,8 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.infinityai.ui.theme.GlassAccent
-import com.infinityai.ui.theme.GlassSurface
-import com.infinityai.ui.theme.GlassTextPrimary
+import androidx.compose.material3.MaterialTheme
 
 @Composable
 fun GlassChatBubble(
@@ -77,7 +76,7 @@ fun GlassChatBubble(
                 Icon(
                     imageVector = Icons.Default.Person,
                     contentDescription = "User",
-                    tint = GlassTextPrimary,
+                    tint = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.padding(8.dp),
                 )
             }

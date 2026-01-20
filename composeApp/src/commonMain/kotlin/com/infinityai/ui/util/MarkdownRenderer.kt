@@ -7,7 +7,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.*
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -35,6 +38,8 @@ import com.infinityai.ui.util.MdBlock.CodeBlock
 import com.infinityai.ui.util.MdBlock.Divider
 import com.infinityai.ui.util.MdBlock.Header
 import com.infinityai.ui.util.MdBlock.Paragraph
+import com.infinityai.ui.theme.GlassTypography
+import com.infinityai.ui.theme.GlassAccent
 
 @Composable
 fun MarkdownDisplay(
@@ -118,7 +123,7 @@ private fun CollapsibleHeaderSection(section: MarkdownSection.Collapsible) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = MaterialTheme.colors.primary,
+                    tint = GlassAccent,
                     modifier = Modifier.size(20.dp),
                 )
                 Spacer(Modifier.width(8.dp))
@@ -127,10 +132,11 @@ private fun CollapsibleHeaderSection(section: MarkdownSection.Collapsible) {
             Text(
                 text = section.header.text,
                 style =
-                    MaterialTheme.typography.h6.copy(
+                    GlassTypography.titleLarge.copy( // h6 -> titleLarge
                         fontSize = (20 - (section.header.level * 2)).coerceAtLeast(14).sp,
                         fontWeight = FontWeight.SemiBold,
                     ),
+                color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f),
             )
 
@@ -139,6 +145,7 @@ private fun CollapsibleHeaderSection(section: MarkdownSection.Collapsible) {
                 imageVector = Icons.Default.KeyboardArrowDown,
                 contentDescription = if (isExpanded) "Collapse" else "Expand",
                 modifier = Modifier.rotate(rotation),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
 
@@ -171,12 +178,12 @@ private fun RenderBlock(block: MdBlock) {
         is Header -> { // Should be handled by CollapsibleSection, but if standalone...
             // Logic handles headers as section starters. If we get here, it's a bug or nested unsupported.
             // Just render text
-            Text(block.text, style = MaterialTheme.typography.h6)
+            Text(block.text, style = GlassTypography.titleLarge, color = MaterialTheme.colorScheme.onSurface) // h6 -> titleLarge
         }
         is Paragraph -> RenderParagraph(block)
         is CodeBlock -> RenderCodeBlock(block)
         is Bullet -> RenderBullet(block)
-        is Divider -> androidx.compose.material.Divider(modifier = Modifier.padding(vertical = 8.dp))
+        is Divider -> HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.2f)) // Divider -> HorizontalDivider
     }
 }
 
@@ -186,8 +193,8 @@ private fun RenderParagraph(block: Paragraph) {
     SelectionContainer {
         Text(
             text = styledText,
-            style = MaterialTheme.typography.body1.copy(lineHeight = 24.sp),
-            color = MaterialTheme.colors.onSurface,
+            style = GlassTypography.bodyLarge.copy(lineHeight = 24.sp), // body1 -> bodyLarge
+            color = MaterialTheme.colorScheme.onSurface,
         )
     }
 }
@@ -195,9 +202,6 @@ private fun RenderParagraph(block: Paragraph) {
 @Composable
 private fun RenderCodeBlock(block: CodeBlock) {
     val clipboardManager = LocalClipboardManager.current
-    val isLight = MaterialTheme.colors.isLight
-    val backgroundColor = if (isLight) Color(0xFFF5F5F5) else Color(0xFF2D2D2D)
-    val borderColor = if (isLight) Color(0xFFE0E0E0) else Color(0xFF404040)
 
     GlassCard(
         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
@@ -217,8 +221,8 @@ private fun RenderCodeBlock(block: CodeBlock) {
                 if (block.language != null) {
                     Text(
                         text = block.language.uppercase(),
-                        style = MaterialTheme.typography.caption.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colors.onSurface.copy(alpha = 0.6f),
+                        style = GlassTypography.labelSmall.copy(fontWeight = FontWeight.Bold), // caption -> labelSmall
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 } else {
                     Spacer(Modifier.width(1.dp))
@@ -235,13 +239,13 @@ private fun RenderCodeBlock(block: CodeBlock) {
                 ) {
                     Text(
                         text = "Copy",
-                        style = MaterialTheme.typography.caption,
-                        color = MaterialTheme.colors.primary,
+                        style = GlassTypography.labelSmall, // caption -> labelSmall
+                        color = GlassAccent,
                     )
                 }
             }
 
-            Divider(color = MaterialTheme.colors.onSurface.copy(alpha = 0.1f))
+            HorizontalDivider(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.1f)) // Divider -> HorizontalDivider
 
             // Code
             SelectionContainer {
@@ -250,7 +254,7 @@ private fun RenderCodeBlock(block: CodeBlock) {
                     modifier = Modifier.padding(12.dp),
                     fontFamily = FontFamily.Monospace,
                     fontSize = 13.sp,
-                    color = MaterialTheme.colors.onSurface,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
             }
         }
@@ -263,7 +267,7 @@ private fun RenderBullet(block: Bullet) {
         Text("•", modifier = Modifier.padding(end = 8.dp))
         val styledText = remember(block.text) { parseInlineFormatting(block.text) }
         SelectionContainer {
-            Text(text = styledText, style = MaterialTheme.typography.body1)
+            Text(text = styledText, style = MaterialTheme.typography.bodyLarge) // body1 -> bodyLarge
         }
     }
 }

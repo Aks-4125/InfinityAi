@@ -12,8 +12,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.Icon
-import androidx.compose.material.Text
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.List
@@ -24,8 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
-import com.infinityai.ui.theme.GlassTextPrimary
-import com.infinityai.ui.theme.GlassTextSecondary
+import androidx.compose.material3.MaterialTheme
 import com.infinityai.ui.theme.GlassTypography
 
 @Composable
@@ -40,6 +39,7 @@ fun GlassSidebar(
                 .width(260.dp)
                 .fillMaxHeight(),
         shape = RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp),
+        alpha = 0.2f, // 80% translucent as requested
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -53,12 +53,12 @@ fun GlassSidebar(
                     Icon(
                         imageVector = Icons.Default.Add,
                         contentDescription = "New Chat",
-                        tint = GlassTextPrimary,
+                        tint = MaterialTheme.colorScheme.onSurface,
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
                         text = "New Chat",
-                        style = GlassTypography.button,
+                        style = GlassTypography.labelLarge,
                     )
                 }
             }
@@ -66,7 +66,7 @@ fun GlassSidebar(
             Spacer(Modifier.height(24.dp))
             Text(
                 text = "Recent",
-                style = GlassTypography.body2,
+                style = GlassTypography.bodyMedium,
                 modifier = Modifier.padding(start = 8.dp, bottom = 8.dp),
             )
 
@@ -106,13 +106,13 @@ fun GlassSidebarItem(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = GlassTextSecondary,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.width(20.dp),
         )
         Spacer(Modifier.width(12.dp))
         Text(
             text = text,
-            style = GlassTypography.body2.copy(color = GlassTextPrimary),
+            style = GlassTypography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
             maxLines = 1,
         )
     }

@@ -81,11 +81,6 @@ object MarkdownParser {
                 // Horizontal Rule / Divider (--- or ***)
                 (trimmed.all { it == '-' } && trimmed.length >= 3) || (trimmed.all { it == '*' } && trimmed.length >= 3) -> {
                     flushParagraph()
-                    // Optionally treat "---" followed by title as Divider with title?
-                    // User specified "Divider(title: String?)".
-                    // Standard markdown doesn't have titled dividers, but AI might output them?
-                    // Or maybe the user wants us to infer it. The goals say "Divider(title: String?)".
-                    // Let's just support plain dividers for now, title null.
                     blocks.add(MdBlock.Divider(null))
                 }
 
