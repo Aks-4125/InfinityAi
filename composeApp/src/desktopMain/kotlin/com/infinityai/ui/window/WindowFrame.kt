@@ -49,7 +49,7 @@ fun WindowScope.WindowFrame(
     title: String,
     onCloseRequest: () -> Unit,
     content: @Composable () -> Unit
-) = WindowFrame(state, title, onCloseRequest, false, content)
+) = WindowFrame(state, title, onCloseRequest, false, true, content)
 
 @Composable
 fun WindowScope.WindowFrame(
@@ -57,66 +57,70 @@ fun WindowScope.WindowFrame(
     title: String,
     onCloseRequest: () -> Unit,
     isThinking: Boolean,
+    isCustomWindow: Boolean = true,
     content: @Composable () -> Unit
 ) {
     // Surface with 95% opacity and rounded corners
     Surface(
         modifier = Modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background.copy(alpha = 0.95f),
-        shape = RoundedCornerShape(16.dp),
-        border = androidx.compose.foundation.BorderStroke(
+        shape = if (isCustomWindow) RoundedCornerShape(16.dp) else androidx.compose.ui.graphics.RectangleShape, // No corners for native window
+        border = if (isCustomWindow) androidx.compose.foundation.BorderStroke(
             width = 1.dp,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f)
-        )
+        ) else null
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             Column(modifier = Modifier.fillMaxSize()) {
-                // Title Bar
-                WindowDraggableArea {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(40.dp) // Standard title bar height
-                            .padding(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        // Title
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f)
-                        )
-
-                        // Window Controls
+                // Title Bar - Only visible for Custom Windows (Windows/Linux)
+                // macOS Native window handles its own decorations
+                if (isCustomWindow) {
+                    WindowDraggableArea {
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(40.dp) // Standard title bar height
+                                .padding(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            WindowControlButton(
-                                icon = Icons.Default.Minimize,
-                                description = "Minimize",
-                                onClick = { state.isMinimized = true }
+                            // Title
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f)
                             )
 
-                            WindowControlButton(
-                                icon = Icons.Default.CropSquare,
-                                description = "Maximize",
-                                onClick = {
-                                    state.placement = if (state.placement == WindowPlacement.Maximized) {
-                                        WindowPlacement.Floating
-                                    } else {
-                                        WindowPlacement.Maximized
+                            // Window Controls
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                WindowControlButton(
+                                    icon = Icons.Default.Minimize,
+                                    description = "Minimize",
+                                    onClick = { state.isMinimized = true }
+                                )
+
+                                WindowControlButton(
+                                    icon = Icons.Default.CropSquare,
+                                    description = "Maximize",
+                                    onClick = {
+                                        state.placement = if (state.placement == WindowPlacement.Maximized) {
+                                            WindowPlacement.Floating
+                                        } else {
+                                            WindowPlacement.Maximized
+                                        }
                                     }
-                                }
-                            )
+                                )
 
-                            WindowControlButton(
-                                icon = Icons.Default.Close,
-                                description = "Close",
-                                onClick = onCloseRequest,
-                                isCloseButton = true
-                            )
+                                WindowControlButton(
+                                    icon = Icons.Default.Close,
+                                    description = "Close",
+                                    onClick = onCloseRequest,
+                                    isCloseButton = true
+                                )
+                            }
                         }
                     }
                 }

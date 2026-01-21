@@ -58,7 +58,8 @@ fun main() {
                     state = state,
                     title = "InfinityAi",
                     onCloseRequest = ::exitApplication,
-                    isThinking = isAnswerLoading
+                    isThinking = isAnswerLoading,
+                    isCustomWindow = isCustomWindow
                 ) {
                     App(
                         viewModel = viewModel,
