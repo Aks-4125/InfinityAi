@@ -21,8 +21,12 @@
 # Coroutines - keep mainly to avoid cryptic runtime crashes if using reflection
 -keep class kotlinx.coroutines.** { *; }
 
-# App Backend - Keep critical logic and Data Classes for Serialization
--keep class com.infinityai.backend.** { *; }
+# App Backend - Only keep Serializable data classes, obfuscate logic
+-keep @kotlinx.serialization.Serializable class com.infinityai.backend.** { *; }
+
+# Obfuscation Improvements
+-repackageclasses 'a' # Flattens package hierarchy
+-allowaccessmodification # Optimizes access for better obfuscation
 
 # General safety for desktop apps if not strict
 -ignorewarnings

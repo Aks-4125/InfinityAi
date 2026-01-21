@@ -74,7 +74,7 @@ compose.desktop {
 
         buildTypes.release.proguard {
             configurationFiles.from(project.file("proguard-rules.pro"))
-            obfuscate.set(false) // Usually safer for desktop apps unless strictly needed
+            obfuscate.set(true) // Safer for desktop apps unless strictly needed
         }
     }
 }

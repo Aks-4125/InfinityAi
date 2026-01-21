@@ -19,6 +19,11 @@ import org.jetbrains.compose.resources.painterResource
 @OptIn(ExperimentalResourceApi::class)
 
 fun main() {
+    val isMac = System.getProperty("os.name").lowercase().contains("mac")
+    // Windows/Linux: Transparent + Undecorated (Custom Window)
+    // macOS: Native Window (Standard Decorations) to avoid transparency crashes/flickering
+    val isCustomWindow = !isMac
+
     // Default rendering (Metal on macOS, DirectX/OpenGL on Windows) works with Compose 1.7.0+
     // No manual skiko.renderApi flags needed anymore.
     
@@ -44,8 +49,8 @@ fun main() {
             title = "InfinityAi",
             state = state,
             icon = painterResource(Res.drawable.app_icon),
-            undecorated = true,
-            transparent = true
+            undecorated = isCustomWindow,
+            transparent = isCustomWindow
         ) {
             // Theme Provider: Wraps the entire window frame content
             GlassTheme(darkTheme = isDarkMode) {
@@ -57,7 +62,7 @@ fun main() {
                 ) {
                     App(
                         viewModel = viewModel,
-                        enableTransparentWindow = true
+                        enableTransparentWindow = isCustomWindow
                     )
                 }
             }
