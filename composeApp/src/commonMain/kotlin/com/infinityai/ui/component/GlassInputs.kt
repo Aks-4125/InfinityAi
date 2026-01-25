@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,7 +36,11 @@ fun GlassTextField(
     modifier: Modifier = Modifier,
     leadingIcon: ImageVector? = null,
     trailingIcon: @Composable (() -> Unit)? = null,
+    singleLine: Boolean = true,
+    maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
 ) {
+    val scrollState = androidx.compose.foundation.rememberScrollState()
+
     GlassSurface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
@@ -65,7 +70,11 @@ fun GlassTextField(
                     onValueChange = onValueChange,
                     textStyle = GlassTypography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
                     cursorBrush = SolidColor(GlassAccent),
-                    singleLine = true,
+                    singleLine = singleLine,
+                    maxLines = maxLines,
+                    modifier = Modifier.fillMaxWidth().let {
+                        if (!singleLine) it.verticalScroll(scrollState) else it
+                    }
                 )
             }
 
@@ -75,7 +84,72 @@ fun GlassTextField(
         }
     }
 }
+fun fullJustify(words: List<String>, maxWidth: Int): List<String> {
+    val result = mutableListOf<String>()
+    var currentLine = mutableListOf<String>()
+    var sumWordLengths = 0
 
+    for (i in words.indices) {
+        val word = words[i]
+        if (currentLine.isEmpty()) {
+            currentLine.add(word)
+            sumWordLengths += word.length
+        } else {
+            val tentativeSum = sumWordLengths + word.length
+            val tentativeGaps = currentLine.size
+            val tentativeTotal = tentativeSum + tentativeGaps
+
+            if (tentativeTotal <= maxWidth) {
+                currentLine.add(word)
+                sumWordLengths += word.length
+            } else {
+                // Process the current line as non-last
+                result.add(formatNonLast(currentLine, maxWidth))
+                currentLine.clear()
+                currentLine.add(word)
+                sumWordLengths = word.length
+            }
+        }
+    }
+
+    // Handle the last line
+    if (currentLine.isNotEmpty()) {
+        result.add(formatLast(currentLine, maxWidth))
+    }
+
+    return result
+}
+
+private fun formatNonLast(line: List<String>, maxWidth: Int): String {
+    val totalSpaces = maxWidth - line.sumBy { it.length }
+    val numGaps = line.size - 1
+
+    if (numGaps == 0) {
+        return line[0] + " ".repeat(totalSpaces)
+    }
+
+    val baseSpaces = totalSpaces / numGaps
+    val remainder = totalSpaces % numGaps
+
+    var result = ""
+    for (i in 0 until numGaps) {
+        result += line[i]
+        if (i < remainder) {
+            result += " ".repeat(baseSpaces + 1)
+        } else {
+            result += " ".repeat(baseSpaces)
+        }
+    }
+    result += line.last()
+
+    return result
+}
+
+private fun formatLast(line: List<String>, maxWidth: Int): String {
+    val joined = line.joinToString(" ")
+    val remainingSpace = maxWidth - joined.length
+    return joined + " ".repeat(remainingSpace)
+}
 @Composable
 fun GlassButton(
     onClick: () -> Unit,

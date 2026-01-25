@@ -1,5 +1,7 @@
 package com.infinityai.ui.wizard
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,13 +28,24 @@ import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
 import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.ui.window.Dialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -48,6 +61,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
@@ -84,6 +98,11 @@ fun ChatScreen(viewModel: WizardViewModel) {
     val activeFileContent by viewModel.activeFileContent.collectAsState()
     val docCount by viewModel.docCount.collectAsState()
     val debugLogs by viewModel.debugLogs.collectAsState()
+    
+    // Settings State
+    val availableModels by viewModel.availableModels.collectAsState()
+    val selectedModel by viewModel.selectedChatModel.collectAsState()
+    val contextSize by viewModel.contextWindowSize.collectAsState()
 
     val activeTab = tabs.find { it.id == activeTabId }
     val chatHistory = activeTab?.messages ?: emptyList()
@@ -113,6 +132,11 @@ fun ChatScreen(viewModel: WizardViewModel) {
             viewModel.submitQuery(it)
             query = ""
         },
+        availableModels = availableModels,
+        selectedModel = selectedModel,
+        contextSize = contextSize,
+        onModelChange = { viewModel.setChatModel(it) },
+        onContextSizeChange = { viewModel.setContextWindowSize(it) }
     )
 }
 
@@ -140,8 +164,83 @@ fun ChatScreenContent(
     onCloseTab: (String) -> Unit,
     onOpenNewTab: () -> Unit,
     onSubmitQuery: (String) -> Unit,
+    availableModels: List<String>,
+    selectedModel: String,
+    contextSize: Int,
+    onModelChange: (String) -> Unit,
+    onContextSizeChange: (Int) -> Unit,
 ) {
     val activeTab = tabs.find { it.id == activeTabId }
+    var showSettings by remember { mutableStateOf(false) }
+
+    if (showSettings) {
+        Dialog(onDismissRequest = { showSettings = false }) {
+            GlassSurface(
+                modifier = Modifier.width(400.dp).padding(16.dp),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Column(modifier = Modifier.padding(24.dp)) {
+                    Text(
+                        "AI Settings",
+                        style = GlassTypography.headlineSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(Modifier.height(24.dp))
+                    
+                    Text("Chat Model", style = GlassTypography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(8.dp))
+                    availableModels.forEach { model ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onModelChange(model) }
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            androidx.compose.material3.RadioButton(
+                                selected = (model == selectedModel),
+                                onClick = { onModelChange(model) },
+                                colors = androidx.compose.material3.RadioButtonDefaults.colors(
+                                    selectedColor = com.infinityai.ui.theme.GlassAccent,
+                                    unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(model, color = MaterialTheme.colorScheme.onSurface)
+                        }
+                    }
+                    
+                    Spacer(Modifier.height(24.dp))
+                    
+                    Text("Context Window: $contextSize tokens", style = GlassTypography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Warning: Larger context requires more RAM/VRAM.", style = GlassTypography.bodySmall, color = MaterialTheme.colorScheme.error.copy(alpha=0.8f))
+                    Spacer(Modifier.height(8.dp))
+                    
+                    Slider(
+                        value = contextSize.toFloat(),
+                        onValueChange = { onContextSizeChange(it.toInt()) },
+                        valueRange = 2048f..16384f,
+                        steps = 7, // 2k, 4k, 6k, 8k, 10k, 12k, 14k, 16k approx
+                        colors = SliderDefaults.colors(
+                            thumbColor = com.infinityai.ui.theme.GlassAccent,
+                            activeTrackColor = com.infinityai.ui.theme.GlassAccent,
+                            inactiveTrackColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.2f)
+                        )
+                    )
+                    
+                    Spacer(Modifier.height(24.dp))
+                    
+                    Button(
+                        onClick = { showSettings = false },
+                        colors = ButtonDefaults.buttonColors(containerColor = com.infinityai.ui.theme.GlassAccent),
+                        modifier = Modifier.align(Alignment.End)
+                    ) {
+                        Text("Done")
+                    }
+                }
+            }
+        }
+    }
 
     Row(
         modifier =
@@ -178,6 +277,13 @@ fun ChatScreenContent(
                             imageVector = Icons.Default.Delete,
                             contentDescription = "Reset Project",
                             tint = com.infinityai.ui.theme.GlassStateError,
+                        )
+                    }
+                    IconButton(onClick = { showSettings = true }) {
+                        Icon(
+                            imageVector = Icons.Default.Settings,
+                            contentDescription = "Settings",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
@@ -250,7 +356,7 @@ fun ChatScreenContent(
                     Spacer(Modifier.height(8.dp))
 
                     // Debug Logs
-                    Text("Debug Logs", style = GlassTypography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) // button -> labelLarge
+                    Text("Console", style = GlassTypography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) // button -> labelLarge
                     LazyColumn(modifier = Modifier.height(150.dp).fillMaxWidth()) {
                         items(debugLogs.takeLast(20).reversed()) { log ->
                             Text(
@@ -440,14 +546,22 @@ fun ChatScreenContent(
                             value = query,
                             onValueChange = onQueryChange,
                             placeholder = "Ask about your code...",
+                            singleLine = false,
                             modifier =
                                 Modifier.weight(1f)
-                                    .onKeyEvent { event ->
-                                        if (event.type == KeyEventType.KeyUp && event.key == Key.Enter && !event.isShiftPressed) {
-                                            if (query.isNotBlank()) {
-                                                onSubmitQuery(query)
+                                    .heightIn(max = 200.dp)
+                                    .onPreviewKeyEvent { event ->
+                                        if (event.key == Key.Enter && event.type == KeyEventType.KeyDown) {
+                                            if (event.isShiftPressed) {
+                                                // Manually insert newline
+                                                onQueryChange(query + "\n")
+                                                true
+                                            } else {
+                                                if (query.isNotBlank()) {
+                                                    onSubmitQuery(query)
+                                                }
+                                                true
                                             }
-                                            true
                                         } else {
                                             false
                                         }
@@ -502,6 +616,11 @@ fun ChatScreenPreview() {
         onCloseTab = {},
         onOpenNewTab = {},
         onSubmitQuery = {},
+        availableModels = listOf("deepseek-r1:14b", "deepseek-r1:7b"),
+        selectedModel = "deepseek-r1:14b",
+        contextSize = 2048,
+        onModelChange = {},
+        onContextSizeChange = {}
     )
 }
 
@@ -515,8 +634,167 @@ fun ChatMessageItem(message: ChatMessage) {
                 color = MaterialTheme.colorScheme.onSurface,
             )
         } else {
-            val blocks = remember(message.content) { MarkdownParser.parse(message.content) }
-            MarkdownDisplay(blocks)
+            if (com.infinityai.platform.FeatureDriver.shouldEnableThinkingUi) {
+                val parsed = remember(message.content) { parseThinking(message.content) }
+                
+                Column {
+                    // Check if we are thinking or have a thought to show
+                    val isThinking = parsed.thought != null
+                    
+                    if (isThinking) {
+                        // If thought is null/empty but we detected the tag, show raw thought or placeholder
+                        val thoughtText = if (parsed.thought.isNullOrBlank()) "Initializing thought process..." else parsed.thought
+                        
+                        // Show Thinking Block
+                        ThinkingBlock(
+                            thought = thoughtText, 
+                            isFinished = parsed.answer.isNotBlank() // If answer started, thought is likely done
+                        )
+
+                        // Add divider if we have an answer
+                        if (parsed.answer.isNotBlank()) {
+                            Spacer(Modifier.height(12.dp))
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.1f),
+                                thickness = 1.dp
+                            )
+                            Spacer(Modifier.height(12.dp))
+                        }
+                    }
+
+                    if (parsed.answer.isNotBlank()) {
+                        val blocks = remember(parsed.answer) { MarkdownParser.parse(parsed.answer) }
+                        MarkdownDisplay(blocks)
+                    } else if (!isThinking && message.content.isBlank()) {
+                        // Fallback for completely empty message (waiting for first token)
+                        Text(
+                            text = "...",
+                            style = GlassTypography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                        )
+                    } else if (!isThinking) {
+                        // Regular message without think tags
+                        val blocks = remember(message.content) { MarkdownParser.parse(message.content) }
+                        MarkdownDisplay(blocks)
+                    }
+                }
+            } else {
+                val blocks = remember(message.content) { MarkdownParser.parse(message.content) }
+                MarkdownDisplay(blocks)
+            }
         }
+    }
+}
+
+@Composable
+fun ThinkingBlock(thought: String, isFinished: Boolean) {
+    var isExpanded by remember { mutableStateOf(true) }
+    
+    // Auto-collapse when finished? Optional. User didn't ask, but it's good UX.
+    // Keeping it expanded for now as per "dropdown" which usually implies user control.
+
+    // Simple container
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 8.dp)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f), RoundedCornerShape(8.dp))
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+    ) {
+        // Header
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { isExpanded = !isExpanded }
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Icon
+            if (!isFinished) {
+                 Icon(
+                    imageVector = Icons.Default.Refresh,
+                    contentDescription = "Thinking",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(14.dp)
+                 )
+            } else {
+                 Icon(
+                    imageVector = Icons.Default.Checklist,
+                    contentDescription = "Thought Process",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(14.dp)
+                 )
+            }
+            
+            Spacer(Modifier.width(8.dp))
+            
+            Text(
+                text = if (isFinished) "Thought Process" else "Thinking...",
+                style = GlassTypography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f)
+            )
+            
+            Icon(
+                imageVector = if (isExpanded) androidx.compose.material.icons.Icons.Default.KeyboardArrowUp else androidx.compose.material.icons.Icons.Default.KeyboardArrowDown,
+                contentDescription = if (isExpanded) "Collapse" else "Expand",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(16.dp)
+            )
+        }
+        
+        // Content
+        androidx.compose.animation.AnimatedVisibility(visible = isExpanded) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 200.dp)
+            ) {
+                val scrollState = androidx.compose.foundation.rememberScrollState()
+                
+                // Auto-scroll to bottom while thinking
+                LaunchedEffect(thought) {
+                    if (!isFinished) {
+                        scrollState.scrollTo(scrollState.maxValue)
+                    }
+                }
+                
+                Text(
+                    text = thought,
+                    style = GlassTypography.bodySmall.copy(
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                    modifier = Modifier
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                        .verticalScroll(scrollState)
+                )
+            }
+        }
+    }
+}
+
+data class ThinkingContent(val thought: String?, val answer: String)
+
+fun parseThinking(content: String): ThinkingContent {
+    val startTag = "<think>"
+    val endTag = "</think>"
+    
+    val startIndex = content.indexOf(startTag)
+    if (startIndex == -1) return ThinkingContent(null, content)
+    
+    val endIndex = content.indexOf(endTag)
+    
+    if (endIndex == -1) {
+        // Still thinking, no end tag yet
+        val thought = content.substring(startIndex + startTag.length)
+        return ThinkingContent(thought, "")
+    } else {
+        // Finished thinking
+        val thought = content.substring(startIndex + startTag.length, endIndex)
+        val answer = content.substring(endIndex + endTag.length).trimStart()
+        return ThinkingContent(thought, answer)
     }
 }

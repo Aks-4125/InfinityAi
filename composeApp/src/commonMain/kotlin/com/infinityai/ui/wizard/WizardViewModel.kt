@@ -9,8 +9,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.serialization.InternalSerializationApi
 import kotlin.math.absoluteValue
 
+@OptIn(InternalSerializationApi::class)
 class WizardViewModel {
     private val scope = CoroutineScope(Dispatchers.Main)
 
@@ -99,7 +101,8 @@ class WizardViewModel {
             _ollamaStatus.value = OllamaStatus.Checking
             if (ollamaManager.isOllamaRunning()) {
                 val tags = ollamaClient.getTags()
-                val hasDeepSeek = tags.any { it.contains(MODEL_CHAT) }
+                val chatModel = _selectedChatModel.value
+                val hasDeepSeek = tags.any { it.contains(chatModel) }
                 val hasNomic = tags.any { it.contains(MODEL_EMBEDDING) }
 
                 if (hasDeepSeek && hasNomic) {
@@ -116,8 +119,27 @@ class WizardViewModel {
     }
 
     // Model Constants
+    // Model Constants
     private val MODEL_EMBEDDING = "nomic-embed-text"
-    private val MODEL_CHAT = "deepseek-r1:14b" // Configurable
+    
+    // Configurable Settings
+    private val _availableModels = MutableStateFlow(listOf("deepseek-r1:14b", "deepseek-r1:7b"))
+    val availableModels = _availableModels.asStateFlow()
+
+    private val _selectedChatModel = MutableStateFlow("deepseek-r1:14b")
+    val selectedChatModel = _selectedChatModel.asStateFlow()
+    
+    private val _contextWindowSize = MutableStateFlow(9216) // Default 8k
+    val contextWindowSize = _contextWindowSize.asStateFlow()
+    
+    fun setChatModel(model: String) {
+        _selectedChatModel.value = model
+        checkOllama() // Re-check if this model is installed
+    }
+    
+    fun setContextWindowSize(size: Int) {
+        _contextWindowSize.value = size
+    }
 
     // Download Progress
     private val _downloadProgress = MutableStateFlow(0.0)
@@ -158,12 +180,13 @@ class WizardViewModel {
             }
 
             // Download Chat Model
-            _downloadMessage.value = "Downloading chat model ($MODEL_CHAT)..."
+            val chatModel = _selectedChatModel.value
+            _downloadMessage.value = "Downloading chat model ($chatModel)..."
             _downloadProgress.value = 0.0
 
             var deepseekSuccess = false
             try {
-                ollamaClient.pullModelProgress(MODEL_CHAT).collect { progress ->
+                ollamaClient.pullModelProgress(chatModel).collect { progress ->
                     when (progress) {
                         is com.infinityai.backend.PullProgress.Downloading -> {
                             _downloadProgress.value = progress.progress
@@ -176,12 +199,12 @@ class WizardViewModel {
                             _downloadMessage.value = "Status: ${progress.status}"
                         }
                         is com.infinityai.backend.PullProgress.Error -> {
-                            log("Error downloading $MODEL_CHAT: ${progress.message}")
+                            log("Error downloading $chatModel: ${progress.message}")
                         }
                     }
                 }
             } catch (e: Exception) {
-                log("Error downloading $MODEL_CHAT: ${e.message}")
+                log("Error downloading $chatModel: ${e.message}")
             }
 
             if (nomicSuccess && deepseekSuccess) {
@@ -821,28 +844,68 @@ class WizardViewModel {
 //                log("Prompt Preview: ${prompt.take(100).replace("\n", " ")}...")
 
                 // 4. Generate answer
-                log("Sending request to Ollama ($MODEL_CHAT)...")
-                val startTime = com.infinityai.platform.PlatformStorage.getCurrentTimeMillis()
+                val chatModel = _selectedChatModel.value
+                val contextSize = _contextWindowSize.value
+                log("Sending request to Ollama ($chatModel) with ctx=$contextSize...")
                 
-                val answer = ollamaClient.generate(MODEL_CHAT, prompt)
-                
-                val endTime = com.infinityai.platform.PlatformStorage.getCurrentTimeMillis()
-                val durationMs = endTime - startTime
-                val minutes = durationMs / 1000 / 60
-                val seconds = (durationMs / 1000) % 60
-                
-                log("Response received in $minutes minutes $seconds sec (${answer.length} chars).")
+                val options = mapOf("num_ctx" to kotlinx.serialization.json.JsonPrimitive(contextSize))
 
-                val aiMsg = ChatMessage(answer, false)
-
-                // Append to active tab
+                // Prepare entries for streaming
+                var currentContent = ""
                 val currentTabs = _tabs.value.toMutableList()
                 val index = currentTabs.indexOfFirst { it.id == tabId }
+                
+                // Add initial empty AI message
                 if (index != -1) {
-                    val updatedMsgs = currentTabs[index].messages + aiMsg
-                    currentTabs[index] = currentTabs[index].copy(messages = updatedMsgs)
-                    _tabs.value = currentTabs
+                     val initialMsg = ChatMessage("", false, com.infinityai.platform.PlatformStorage.getCurrentTimeMillis())
+                     val updatedMsgs = currentTabs[index].messages + initialMsg
+                     currentTabs[index] = currentTabs[index].copy(messages = updatedMsgs)
+                     _tabs.value = currentTabs
                 }
+
+                // Stream response
+                var isFirstChunk = true
+                var accumulatedThinking = ""
+                var accumulatedResponse = ""
+                
+                ollamaClient.generateStream(chatModel, prompt, options).collect { res ->
+                    if (isFirstChunk) {
+                        log("Stream started.")
+                        isFirstChunk = false
+                    }
+                    
+                    val thinkingPart = res.thinking ?: ""
+                    val responsePart = res.response
+                    
+                    if (thinkingPart.isNotEmpty()) {
+                         log("Rx Thinking chunk: ${thinkingPart.length} chars")
+                         accumulatedThinking += thinkingPart
+                    }
+                    
+                    accumulatedResponse += responsePart
+                    
+                    // Reconstruct content with standard format for UI parsing
+                    val displayContent = if (accumulatedThinking.isNotEmpty()) {
+                        "<think>$accumulatedThinking</think>\n$accumulatedResponse"
+                    } else {
+                        accumulatedResponse
+                    }
+                    
+                    // Update the last message (which is the AI response we just added)
+                    val liveTabs = _tabs.value.toMutableList()
+                    val liveIndex = liveTabs.indexOfFirst { it.id == tabId }
+                    if (liveIndex != -1) {
+                        val msgs = liveTabs[liveIndex].messages.toMutableList()
+                        if (msgs.isNotEmpty() && !msgs.last().isUser) {
+                            msgs[msgs.lastIndex] = msgs.last().copy(content = displayContent)
+                            liveTabs[liveIndex] = liveTabs[liveIndex].copy(messages = msgs)
+                            _tabs.value = liveTabs
+                        }
+                    }
+                }
+                log("Stream completed. Thinking: ${accumulatedThinking.length}, Response: ${accumulatedResponse.length}")
+                
+                log("Response complete (${currentContent.length} chars).")
             } catch (e: Exception) {
                 // handle error
                 log("Error generating response: ${e.stackTraceToString()}")

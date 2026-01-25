@@ -2,6 +2,7 @@ package com.infinityai.backend
 
 import kotlinx.serialization.InternalSerializationApi
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
 
 @InternalSerializationApi
 @Serializable
@@ -17,11 +18,12 @@ data class PullRequest(val name: String)
 
 @InternalSerializationApi
 @Serializable
-data class GenerateRequest(val model: String, val prompt: String, val stream: Boolean)
+data class GenerateRequest(val model: String, val prompt: String, val stream: Boolean, val think: Boolean? = null, val options: Map<String, JsonElement>? = null)
 
 @InternalSerializationApi
 @Serializable
-data class GenerateResponse(val response: String)
+// Add thinking field for DeepSeek-R1 and other reasoning models
+data class GenerateResponse(val response: String, val thinking: String? = null)
 
 @InternalSerializationApi
 @Serializable

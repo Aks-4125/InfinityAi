@@ -132,7 +132,7 @@ fun WindowScope.WindowFrame(
             }
             
             // Thinking Glow Indicator (Bottom Overlay)
-            if (isThinking) {
+            if (isThinking && com.infinityai.platform.FeatureDriver.shouldEnableRgbThinkingIndicator) {
                 ThinkingIndicator(modifier = Modifier.align(Alignment.BottomCenter))
             }
         }

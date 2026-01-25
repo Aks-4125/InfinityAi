@@ -9,4 +9,10 @@ object FeatureDriver {
 
     // Feature: Show Debug UI logs in the sidebar
     const val shouldEnableDebugUi: Boolean = true
+
+    // Feature: Show RGB Thinking Indicator (Performance heavy)
+    const val shouldEnableRgbThinkingIndicator: Boolean = false
+
+    // Feature: Show "Thinking" state with collapsible UI (e.g. for DeepSeek-R1)
+    const val shouldEnableThinkingUi: Boolean = true
 }

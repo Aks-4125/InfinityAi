@@ -105,15 +105,49 @@ class OllamaClient {
             }
         }
 
+    fun generateStream(
+        model: String,
+        prompt: String,
+        options: Map<String, kotlinx.serialization.json.JsonElement>? = null,
+    ): Flow<GenerateResponse> =
+        flow {
+            try {
+                client.preparePost("$baseUrl/api/generate") {
+                    contentType(ContentType.Application.Json)
+                    setBody(GenerateRequest(model = model, prompt = prompt, stream = true, think = true, options = options))
+                }.execute { response ->
+                    val channel = response.bodyAsChannel()
+                    while (!channel.isClosedForRead) {
+                        val line = channel.readUTF8Line() ?: break
+                        if (line.isBlank()) continue
+                        try {
+                            val json =
+                                Json {
+                                    ignoreUnknownKeys = true
+                                    isLenient = true
+                                }
+                            val res = json.decodeFromString<GenerateResponse>(line)
+                            emit(res)
+                        } catch (e: Exception) {
+                            // ignore
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                emit(GenerateResponse(response = "Error: ${e.message}"))
+            }
+        }
+
     suspend fun generate(
         model: String,
         prompt: String,
+        options: Map<String, kotlinx.serialization.json.JsonElement>? = null,
     ): String {
         return try {
             val response: GenerateResponse =
                 client.post("$baseUrl/api/generate") {
                     contentType(ContentType.Application.Json)
-                    setBody(GenerateRequest(model = model, prompt = prompt, stream = false))
+                    setBody(GenerateRequest(model = model, prompt = prompt, stream = false, options = options))
                 }.body()
             response.response
         } catch (e: Exception) {
