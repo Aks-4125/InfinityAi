@@ -33,8 +33,8 @@ class IndexingService(
                 val totalFiles = files.size
                 logger("Found $totalFiles files to index.")
 
-                val semaphore = kotlinx.coroutines.sync.Semaphore(5) // Limit concurrent embedding requests
-                val mutex = kotlinx.coroutines.sync.Mutex()
+                val semaphore = Semaphore(5) // Limit concurrent embedding requests
+                val mutex = Mutex()
                 var processed = 0
 
                 val jobs =
@@ -55,9 +55,7 @@ class IndexingService(
                                                 content = chunk,
                                                 embedding = embedding,
                                             )
-                                        // vectorDb.add might not be thread safe? 
-                                        // Let's assume we need to sync it or make VectorDatabase thread safe. 
-                                        // For now, sync it here.
+                                        // vectorDb.add == thread safe? check later
                                         mutex.withLock {
                                             vectorDb.add(doc)
                                         }

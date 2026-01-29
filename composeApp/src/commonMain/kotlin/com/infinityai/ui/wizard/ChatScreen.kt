@@ -100,7 +100,7 @@ fun ChatScreen(viewModel: WizardViewModel) {
     val debugLogs by viewModel.debugLogs.collectAsState()
     
     // Settings State
-    val availableModels by viewModel.availableModels.collectAsState()
+    val availableModels = viewModel.availableModels.map { it.id }
     val selectedModel by viewModel.selectedChatModel.collectAsState()
     val contextSize by viewModel.contextWindowSize.collectAsState()
 

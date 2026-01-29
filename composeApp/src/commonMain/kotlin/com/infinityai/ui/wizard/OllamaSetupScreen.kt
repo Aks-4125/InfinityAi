@@ -21,28 +21,19 @@ import androidx.compose.material.icons.filled.Refresh
 import com.infinityai.ui.component.GlassButton
 import com.infinityai.ui.theme.GlassTypography
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import infinityai.composeapp.generated.resources.Res
-import io.github.alexzhirkevich.compottie.LottieAnimation
-import io.github.alexzhirkevich.compottie.LottieCompositionSpec
-import io.github.alexzhirkevich.compottie.rememberLottieComposition
 import org.jetbrains.compose.resources.ExperimentalResourceApi
 
 @OptIn(ExperimentalResourceApi::class)
 @Composable
 fun OllamaSetupScreen(viewModel: WizardViewModel) {
     val status by viewModel.ollamaStatus.collectAsState()
-    val downloadProgress by viewModel.downloadProgress.collectAsState()
-    val downloadMessage by viewModel.downloadMessage.collectAsState()
 
     Column(
         modifier = Modifier.fillMaxSize(),
@@ -60,12 +51,10 @@ fun OllamaSetupScreen(viewModel: WizardViewModel) {
             }
             is OllamaStatus.Running -> {
                 Text("✅ Ollama Service is running", color = com.infinityai.ui.theme.GlassSuccess)
-                Spacer(Modifier.height(8.dp))
-                Text("✅ Model 'deepseek-r1:14b' detected ready", color = com.infinityai.ui.theme.GlassSuccess)
                 Spacer(Modifier.height(24.dp))
                 GlassButton(onClick = { viewModel.nextStep() }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Next: Select Project", style = GlassTypography.labelLarge)
+                        Text("Next: Select Model", style = GlassTypography.labelLarge)
                         Spacer(Modifier.width(8.dp))
                         Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface)
                     }
@@ -112,48 +101,11 @@ fun OllamaSetupScreen(viewModel: WizardViewModel) {
                     }
                 }
             }
-            is OllamaStatus.ModelMissing -> {
-                Text("Ollama is running, but 'deepseek-r1:14b' is missing.", color = MaterialTheme.colorScheme.onSurface)
-                Spacer(Modifier.height(16.dp))
-                GlassButton(onClick = { viewModel.downloadModel() }) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Download, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Download Model (~9GB)", style = GlassTypography.labelLarge)
-                    }
-                }
-            }
-            is OllamaStatus.DownloadingModel -> {
-                var animationBytes by remember { mutableStateOf<ByteArray?>(null) }
-                LaunchedEffect(Unit) {
-                    try {
-                        animationBytes = Res.readBytes("files/progress.json")
-                    } catch (e: Exception) {
-                        e.printStackTrace()
-                    }
-                }
-
-                if (animationBytes != null) {
-                    val composition by rememberLottieComposition(
-                        LottieCompositionSpec.JsonString(animationBytes!!.decodeToString()),
-                    )
-                    LottieAnimation(
-                        composition = composition,
-                        progress = { downloadProgress.toFloat() },
-                        modifier = Modifier.size(200.dp),
-                    )
-                } else {
-                    CircularProgressIndicator(modifier = Modifier.size(50.dp))
-                }
-                Spacer(Modifier.height(16.dp))
-                LinearProgressIndicator(
-                    progress = downloadProgress.toFloat(),
-                    modifier = Modifier.width(300.dp),
-                )
-                Spacer(Modifier.height(8.dp))
-                Text("${(downloadProgress * 100).toInt()}%")
-                Spacer(Modifier.height(4.dp))
-                Text(downloadMessage, style = MaterialTheme.typography.bodySmall)
+            else -> {
+                 // Fallback or transitory states not relevant for this screen anymore
+                 // If we are in DownloadingModel state, it means we are likely in the next screen,
+                 // but just in case:
+                 Text("Status: $status")
             }
         }
     }

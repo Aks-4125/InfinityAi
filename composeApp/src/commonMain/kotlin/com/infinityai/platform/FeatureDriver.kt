@@ -2,7 +2,7 @@ package com.infinityai.platform
 
 object FeatureDriver {
     // Feature: Select and Open a whole project directory
-    const val shouldEnableProjectSelection: Boolean = false
+    const val shouldEnableProjectSelection: Boolean = true
 
     // Feature: Select and Open a single file for focused chat
     const val shouldEnableSingleFileSelection: Boolean = true

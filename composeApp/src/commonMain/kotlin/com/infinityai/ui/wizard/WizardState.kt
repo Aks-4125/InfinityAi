@@ -3,6 +3,7 @@ package com.infinityai.ui.wizard
 enum class WizardStep {
     Welcome,
     OllamaSetup,
+    ModelSelection,
     ProjectSelection,
     Indexing,
     Chat,

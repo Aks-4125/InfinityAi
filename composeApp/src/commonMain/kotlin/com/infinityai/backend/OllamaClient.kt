@@ -61,8 +61,8 @@ class OllamaClient {
         return success
     }
 
-    fun pullModelProgress(model: String): kotlinx.coroutines.flow.Flow<PullProgress> =
-        kotlinx.coroutines.flow.flow {
+    fun pullModelProgress(model: String): Flow<PullProgress> =
+        flow {
             try {
                 client.preparePost("$baseUrl/api/pull") {
                     contentType(ContentType.Application.Json)
@@ -108,18 +108,29 @@ class OllamaClient {
     fun generateStream(
         model: String,
         prompt: String,
+        think: Boolean = false,
         options: Map<String, kotlinx.serialization.json.JsonElement>? = null,
     ): Flow<GenerateResponse> =
         flow {
             try {
                 client.preparePost("$baseUrl/api/generate") {
                     contentType(ContentType.Application.Json)
-                    setBody(GenerateRequest(model = model, prompt = prompt, stream = true, think = true, options = options))
+                    setBody(GenerateRequest(model = model, prompt = prompt, stream = true, think = think, options = options))
                 }.execute { response ->
+                    if (response.status.value != 200) {
+                        println("OllamaClient: HTTP Error ${response.status.value}")
+                        emit(GenerateResponse(response = "Error: HTTP ${response.status.value}"))
+                        return@execute
+                    }
+
                     val channel = response.bodyAsChannel()
                     while (!channel.isClosedForRead) {
                         val line = channel.readUTF8Line() ?: break
                         if (line.isBlank()) continue
+                        
+                        // Debug log for Qwen issue
+                        println("DEBUG: Raw Line: $line") 
+
                         try {
                             val json =
                                 Json {
@@ -129,7 +140,7 @@ class OllamaClient {
                             val res = json.decodeFromString<GenerateResponse>(line)
                             emit(res)
                         } catch (e: Exception) {
-                            // ignore
+                            println("OllamaClient Stream Parse Error: ${e.message} | Line: $line")
                         }
                     }
                 }
@@ -149,7 +160,7 @@ class OllamaClient {
                     contentType(ContentType.Application.Json)
                     setBody(GenerateRequest(model = model, prompt = prompt, stream = false, options = options))
                 }.body()
-            response.response
+            response.response ?: ""
         } catch (e: Exception) {
             "Error: ${e.message}"
         }

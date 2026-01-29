@@ -20,12 +20,9 @@ import org.jetbrains.compose.resources.painterResource
 
 fun main() {
     val isMac = System.getProperty("os.name").lowercase().contains("mac")
-    // Windows/Linux: Transparent + Undecorated (Custom Window)
-    // macOS: Native Window (Standard Decorations) to avoid transparency crashes/flickering
     val isCustomWindow = !isMac
 
-    // Default rendering (Metal on macOS, DirectX/OpenGL on Windows) works with Compose 1.7.0+
-    // No manual skiko.renderApi flags needed anymore.
+    // todo later ----> manual skiko.renderApi
     
     application {
         val toolkit = java.awt.Toolkit.getDefaultToolkit()

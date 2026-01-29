@@ -42,6 +42,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.TileMode
+import com.infinityai.platform.FeatureDriver
 
 @Composable
 fun WindowScope.WindowFrame(
@@ -63,7 +64,7 @@ fun WindowScope.WindowFrame(
     // Surface with 95% opacity and rounded corners
     Surface(
         modifier = Modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.background.copy(alpha = 0.95f),
+        color = MaterialTheme.colorScheme.background.copy(alpha = 0.92f),
         shape = if (isCustomWindow) RoundedCornerShape(16.dp) else androidx.compose.ui.graphics.RectangleShape, // No corners for native window
         border = if (isCustomWindow) androidx.compose.foundation.BorderStroke(
             width = 1.dp,
@@ -132,7 +133,7 @@ fun WindowScope.WindowFrame(
             }
             
             // Thinking Glow Indicator (Bottom Overlay)
-            if (isThinking && com.infinityai.platform.FeatureDriver.shouldEnableRgbThinkingIndicator) {
+            if (isThinking && FeatureDriver.shouldEnableRgbThinkingIndicator) {
                 ThinkingIndicator(modifier = Modifier.align(Alignment.BottomCenter))
             }
         }
