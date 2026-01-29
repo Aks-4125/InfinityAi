@@ -1,7 +1,14 @@
 package com.infinityai.ui.wizard
 
-import com.infinityai.backend.OllamaClient
-import com.infinityai.backend.OllamaManager
+import com.infinityai.backend.llamacpp.LlamaCppRuntime
+import com.infinityai.backend.llamacpp.GenerationOptions
+import com.infinityai.backend.llamacpp.TokenChunk
+import com.infinityai.backend.llamacpp.DownloadProgress
+import com.infinityai.backend.llamacpp.ModelLoadConfig
+import com.infinityai.backend.models.ModelRegistry
+import com.infinityai.backend.models.ModelDownloader
+import com.infinityai.backend.models.ModelStorage
+import com.infinityai.backend.embeddings.EmbeddingEngine
 import com.infinityai.domain.FileEvent
 import com.infinityai.ui.component.FileNode
 import kotlinx.coroutines.CoroutineScope
@@ -49,19 +56,29 @@ class WizardViewModel {
         com.infinityai.ui.util.changeLanguage(lang)
     }
 
-    private val ollamaManager = OllamaManager()
-    private val ollamaClient = OllamaClient()
+    // llama.cpp Runtime and Services
+    private val llamaRuntime = LlamaCppRuntime()
+    private val embeddingEngine = EmbeddingEngine.getInstance()
+    private val modelStorage = ModelStorage()
+    private val modelDownloader = ModelDownloader(modelStorage)
 
     // Dynamic Backend State
     private var vectorDb: com.infinityai.backend.indexing.VectorDatabase? = null
     private var indexingService: com.infinityai.backend.indexing.IndexingService? = null
     private var currentWorkspace: com.infinityai.domain.ProjectWorkspace? = null
 
+    // Model State (must be declared before init block)
+    private val _availableModels = MutableStateFlow<List<ModelOption>>(emptyList())
+    val availableModels: List<ModelOption> get() = _availableModels.value
+
+    private val _selectedChatModel = MutableStateFlow("deepseek-r1-7b-q4")
+    val selectedChatModel = _selectedChatModel.asStateFlow()
+    
+    private val _contextWindowSize = MutableStateFlow(8192) // Default context window
+    val contextWindowSize = _contextWindowSize.asStateFlow()
+
     private val _currentStep = MutableStateFlow(WizardStep.Welcome)
     val currentStep = _currentStep.asStateFlow()
-
-    private val _ollamaStatus = MutableStateFlow<OllamaStatus>(OllamaStatus.Checking)
-    val ollamaStatus = _ollamaStatus.asStateFlow()
 
     // Workspace State
     private val _workspaces = MutableStateFlow<List<com.infinityai.domain.ProjectWorkspace>>(emptyList())
@@ -70,7 +87,13 @@ class WizardViewModel {
     init {
         scope.launch(Dispatchers.IO) {
             _workspaces.value = workspaceRepository.getWorkspaces().sortedByDescending { it.lastOpened }
+            
+            // Initialize embedding engine
+            embeddingEngine.initialize()
         }
+
+        // Initialize available models from registry
+        updateAvailableModelsWithDownloadStatus()
 
         // Listen to File Events
         scope.launch(Dispatchers.IO) {
@@ -90,219 +113,96 @@ class WizardViewModel {
     fun nextStep() {
         when (_currentStep.value) {
             WizardStep.Welcome -> {
-                _currentStep.value = WizardStep.OllamaSetup
-                checkOllamaService()
-            }
-            WizardStep.OllamaSetup -> {
                 _currentStep.value = WizardStep.ModelSelection
-                checkSelectedModelAvailability()
+                updateAvailableModelsWithDownloadStatus()
             }
-            WizardStep.ModelSelection -> _currentStep.value = WizardStep.ProjectSelection
+            WizardStep.ModelSelection -> {
+                // Check if selected model is downloaded
+                val selected = _selectedChatModel.value
+                if (modelStorage.isModelDownloaded(selected) && modelStorage.isModelDownloaded("nomic-embed-text-v1.5")) {
+                    _currentStep.value = WizardStep.ProjectSelection
+                } else {
+                    _currentStep.value = WizardStep.ModelDownload
+                    startModelDownload()
+                }
+            }
+            WizardStep.ModelDownload -> _currentStep.value = WizardStep.ProjectSelection
             else -> {}
         }
     }
 
     fun setChatModel(modelId: String) {
         _selectedChatModel.value = modelId
-        checkSelectedModelAvailability()
+        updateAvailableModelsWithDownloadStatus()
     }
     
     fun setContextWindowSize(size: Int) {
         _contextWindowSize.value = size
     }
-
-    private fun checkSelectedModelAvailability() {
-        scope.launch {
-            try {
-                // Determine if models exist
-                val tags = ollamaClient.getTags()
-                val embeddingExists = tags.any { it.contains(MODEL_EMBEDDING) }
-                val chatModelExists = tags.any { it.contains(_selectedChatModel.value) }
-
-                if (embeddingExists && chatModelExists) {
-                    _ollamaStatus.value = OllamaStatus.Running
-                } else {
-                    _ollamaStatus.value = OllamaStatus.ModelMissing
-                }
-            } catch (e: Exception) {
-                log("Error checking model availability: ${e.message}")
-                // If we can't connect, fallback to service check or NotRunning
-                if (!ollamaManager.isOllamaRunning()) {
-                    _ollamaStatus.value = OllamaStatus.NotRunning
-                } else {
-                     // Service running but call failed? Maybe just ModelMissing to force retry/download flow
-                    _ollamaStatus.value = OllamaStatus.ModelMissing
-                }
-            }
+    
+    private fun updateAvailableModelsWithDownloadStatus() {
+        val updatedModels = ModelRegistry.getChatModels().map { modelInfo ->
+            ModelOption(
+                id = modelInfo.id,
+                name = modelInfo.displayName,
+                description = modelInfo.description,
+                size = modelInfo.size,
+                recommendedFor = modelInfo.recommendedFor,
+                licenseName = modelInfo.licenseName,
+                licenseDescription = modelInfo.licenseDescription,
+                requiredRamGb = modelInfo.requiredRamGb,
+                contextSize = modelInfo.contextSize,
+                isDownloaded = modelStorage.isModelDownloaded(modelInfo.id)
+            )
         }
-    }
-
-    private fun checkOllamaService() {
-        scope.launch {
-            _ollamaStatus.value = OllamaStatus.Checking
-            if (ollamaManager.isOllamaRunning()) {
-                _ollamaStatus.value = OllamaStatus.Running
-            } else if (ollamaManager.isOllamaInstalled()) {
-                _ollamaStatus.value = OllamaStatus.NotRunning
-            } else {
-                _ollamaStatus.value = OllamaStatus.NotInstalled
-            }
-        }
+        _availableModels.value = updatedModels
     }
     
-    // Legacy checkOllama replaced by checkOllamaService for step 1
-    // and specific model checks for step 2.
-    private fun checkOllama() { checkOllamaService() }
 
 
-    // Model Constants
-    private val MODEL_EMBEDDING = "nomic-embed-text"
-
-    // Configurable Settings
-    private val _availableModels = listOf(
-        ModelOption(
-            id = "deepseek-r1:7b",
-            name = "DeepSeek-R1 7B",
-            description = "Fast reasoning, low resource usage.",
-            size = "~4.7GB",
-            recommendedFor = "Laptops & standard machines",
-            licenseName = "MIT License",
-            licenseDescription = "Permissive license allowing commercial use and modification."
-        ),
-        ModelOption(
-            id = "deepseek-r1:14b",
-            name = "DeepSeek-R1 14B",
-            description = "Stronger reasoning and explanations.",
-            size = "~9GB",
-            recommendedFor = "Workstations & large codebases",
-            licenseName = "MIT License",
-            licenseDescription = "Permissive license allowing commercial use and modification."
-        ),
-        ModelOption(
-            id = "qwen2.5-coder:14b",
-            name = "Qwen2.5-Coder 14B",
-            description = "Optimized for large codebases and refactoring.",
-            size = "~9GB",
-            recommendedFor = "Multi-module projects",
-            licenseName = "Qwen License",
-            licenseDescription = "Community license. Free for research & commercial use (<100M MAU)."
-        )
-    )
-    val availableModels = _availableModels // Expose as list directly or state flow if dynamic
-
-    private val _selectedChatModel = MutableStateFlow(_availableModels[0].id)
-    val selectedChatModel = _selectedChatModel.asStateFlow()
-    
-    private val _contextWindowSize = MutableStateFlow(9216) // Default 8k
-    val contextWindowSize = _contextWindowSize.asStateFlow()
-    
-
-
-    // Download Progress
-    private val _downloadProgress = MutableStateFlow(0.0)
+    // Download Progress (now for GGUF download)
+    private val _downloadProgress = MutableStateFlow<DownloadProgress>(DownloadProgress.Idle)
     val downloadProgress = _downloadProgress.asStateFlow()
 
-    private val _downloadMessage = MutableStateFlow("")
-    val downloadMessage = _downloadMessage.asStateFlow()
-
-    fun downloadModel() {
+    private fun startModelDownload() {
         scope.launch {
-            _ollamaStatus.value = OllamaStatus.DownloadingModel
-
-            // 1. Download Embedding Model
-            _downloadMessage.value = "Downloading embedding model ($MODEL_EMBEDDING)..."
-            _downloadProgress.value = 0.0
-
-            var nomicSuccess = false
+            val chatModel = _selectedChatModel.value
+            val embeddingModel = "nomic-embed-text-v1.5"
+            
             try {
-                // Check if already exists first? (Optimization)
-                // For now, pull logic in Ollama usually handles "already exists" quickly
-                // but let's check tags first to skip 100% if present.
-                val tags = ollamaClient.getTags()
-                if (tags.any { it.contains(MODEL_EMBEDDING) }) {
-                   nomicSuccess = true
-                   log("$MODEL_EMBEDDING already exists.")
-                } else {
-                    ollamaClient.pullModelProgress(MODEL_EMBEDDING).collect { progress ->
-                        when (progress) {
-                            is com.infinityai.backend.PullProgress.Downloading -> {
-                                _downloadProgress.value = progress.progress
-                            }
-                            is com.infinityai.backend.PullProgress.Completed -> {
-                                nomicSuccess = true
-                                _downloadProgress.value = 1.0
-                            }
-                            is com.infinityai.backend.PullProgress.Status -> {
-                                _downloadMessage.value = "Status: ${progress.status}"
-                            }
-                            is com.infinityai.backend.PullProgress.Error -> {
-                                log("Error downloading $MODEL_EMBEDDING: ${progress.message}")
-                                _downloadMessage.value = "Error: ${progress.message}"
-                            }
-                        }
+                // Download chat model
+                modelDownloader.downloadModel(chatModel).collect { progress ->
+                    _downloadProgress.value = progress
+                    log("Download progress: $progress")
+                }
+                
+                // Download embedding model (if not already downloaded)
+                if (!modelStorage.isModelDownloaded(embeddingModel)) {
+                    modelDownloader.downloadModel(embeddingModel).collect { progress ->
+                        _downloadProgress.value = progress
+                        log("Embedding download progress: $progress")
                     }
                 }
+                
+                log("All models downloaded successfully")
             } catch (e: Exception) {
-                log("Error downloading $MODEL_EMBEDDING: ${e.message}")
-            }
-
-            // 2. Download Selected Chat Model
-            val chatModel = _selectedChatModel.value
-            _downloadMessage.value = "Downloading chat model ($chatModel)..."
-            _downloadProgress.value = 0.0
-
-            var chatModelSuccess = false
-            try {
-               val tags = ollamaClient.getTags()
-               if (tags.any { it.contains(chatModel) }) {
-                   chatModelSuccess = true
-                   log("$chatModel already exists.")
-               } else {
-                   ollamaClient.pullModelProgress(chatModel).collect { progress ->
-                       when (progress) {
-                           is com.infinityai.backend.PullProgress.Downloading -> {
-                               _downloadProgress.value = progress.progress
-                           }
-                           is com.infinityai.backend.PullProgress.Completed -> {
-                               chatModelSuccess = true
-                               _downloadProgress.value = 1.0
-                           }
-                           is com.infinityai.backend.PullProgress.Status -> {
-                               _downloadMessage.value = "Status: ${progress.status}"
-                           }
-                           is com.infinityai.backend.PullProgress.Error -> {
-                               log("Error downloading $chatModel: ${progress.message}")
-                               _downloadMessage.value = "Error: ${progress.message}"
-                           }
-                       }
-                   }
-               }
-            } catch (e: Exception) {
-                log("Error downloading $chatModel: ${e.message}")
-            }
-
-            if (nomicSuccess && chatModelSuccess) {
-                _ollamaStatus.value = OllamaStatus.Running
-            } else {
-                _ollamaStatus.value = OllamaStatus.ModelMissing // Or Error state
-                // Keep the error message visible
+                log("Error downloading models: ${e.message}")
+                _downloadProgress.value = DownloadProgress.Error(
+                    message = "Download failed: ${e.message}",
+                    canRetry = true
+                )
             }
         }
     }
 
-    fun retryCheck() {
-        checkOllamaService()
+    fun retryModelDownload() {
+        _downloadProgress.value = DownloadProgress.Idle
+        startModelDownload()
     }
 
-    fun startOllama() {
-        scope.launch {
-            _ollamaStatus.value = OllamaStatus.Installing
-            if (ollamaManager.startOllama()) {
-                _ollamaStatus.value = OllamaStatus.Running
-            } else {
-                _ollamaStatus.value = OllamaStatus.NotRunning
-            }
-        }
+    fun cancelModelDownload() {
+        _currentStep.value = WizardStep.ModelSelection
+        _downloadProgress.value = DownloadProgress.Idle
     }
 
     // --- Search & Tree ---
@@ -581,7 +481,7 @@ class WizardViewModel {
             // Initialize Backend for this project
             val newVectorDb = com.infinityai.backend.indexing.VectorDatabase(dbPath)
             vectorDb = newVectorDb
-            indexingService = com.infinityai.backend.indexing.IndexingService(ollamaClient, newVectorDb) { msg -> log(msg) }
+            indexingService = com.infinityai.backend.indexing.IndexingService(embeddingEngine, newVectorDb) { msg -> log(msg) }
 
             if (existing != null) {
                 // Reuse Logic
@@ -650,7 +550,7 @@ class WizardViewModel {
             // Initialize Backend for this file
             val newVectorDb = com.infinityai.backend.indexing.VectorDatabase(dbPath)
             vectorDb = newVectorDb
-            indexingService = com.infinityai.backend.indexing.IndexingService(ollamaClient, newVectorDb) { msg -> log(msg) }
+            indexingService = com.infinityai.backend.indexing.IndexingService(embeddingEngine, newVectorDb) { msg -> log(msg) }
 
             // Create (or overwrite) workspace for this file selection
             // We treat it as a "project" but with a single file
@@ -823,8 +723,8 @@ class WizardViewModel {
                 log("--- New Request ---")
                 log("Query: '$query'")
 
-                // 1. Generate embedding (Always useful for general knowledge)
-                val queryEmbedding = ollamaClient.generateEmbeddings(MODEL_EMBEDDING, query)
+                // 1. Generate embedding using llama.cpp
+                val queryEmbedding = embeddingEngine.generateEmbedding(query)
 
                 // 2. Determine Context based on Mode
                 val contextText: String
@@ -918,49 +818,58 @@ class WizardViewModel {
                 log("Est. Prompt Tokens: ~$estTokens")
 //                log("Prompt Preview: ${prompt.take(100).replace("\n", " ")}...")
 
-                // 4. Generate answer
+                // 4. Generate answer using llama.cpp
                 val chatModel = _selectedChatModel.value
                 val contextSize = _contextWindowSize.value
-                log("Sending request to Ollama ($chatModel) with ctx=$contextSize...")
+                log("Sending request to llama.cpp ($chatModel) with ctx=$contextSize...")
                 
-                val options = mapOf("num_ctx" to kotlinx.serialization.json.JsonPrimitive(contextSize))
+                val options = GenerationOptions(
+                    temperature = 0.7f,
+                    topP = 0.9f,
+                    maxTokens = 4096
+                )
 
-                // Prepare entries for streaming
-                var currentContent = ""
-                val currentTabs = _tabs.value.toMutableList()
-                val index = currentTabs.indexOfFirst { it.id == tabId }
+                // Load model if not already loaded
+                val modelPath = modelStorage.getModelPath(chatModel)
+                val modelConfig = ModelLoadConfig(
+                    modelPath = modelPath,
+                    contextSize = contextSize,
+                    gpuLayers = -1 // Auto-detect
+                )
                 
-                // Add initial empty AI message
-                if (index != -1) {
-                     val initialMsg = ChatMessage("", false, com.infinityai.platform.PlatformStorage.getCurrentTimeMillis())
-                     val updatedMsgs = currentTabs[index].messages + initialMsg
-                     currentTabs[index] = currentTabs[index].copy(messages = updatedMsgs)
-                     _tabs.value = currentTabs
+                if (!llamaRuntime.isModelLoaded()) {
+                    log("Loading model into llama.cpp runtime...")
+                    llamaRuntime.loadModel(modelConfig)
                 }
-
-                // Stream response
+                
+                // Stream response using llama.cpp
                 var isFirstChunk = true
                 var accumulatedThinking = ""
                 var accumulatedResponse = ""
                 
-                // Only request thinking for reasoning models
-                val useThinking = chatModel.contains("r1", ignoreCase = true)
-                
-                ollamaClient.generateStream(chatModel, prompt, useThinking, options).collect { res ->
+                llamaRuntime.generateStream(prompt, options).collect { tokenChunk ->
                     if (isFirstChunk) {
                         log("Stream started.")
                         isFirstChunk = false
+                        
+                        // Add initial empty AI message
+                        val currentTabs = _tabs.value.toMutableList()
+                        val index = currentTabs.indexOfFirst { it.id == tabId }
+                        if (index != -1) {
+                            val initialMsg = ChatMessage("", false, com.infinityai.platform.PlatformStorage.getCurrentTimeMillis())
+                            val updatedMsgs = currentTabs[index].messages + initialMsg
+                            currentTabs[index] = currentTabs[index].copy(messages = updatedMsgs)
+                             _tabs.value = currentTabs
+                        }
                     }
                     
-                    val thinkingPart = res.thinking ?: ""
-                    val responsePart = res.response ?: ""
-                    
-                    if (thinkingPart.isNotEmpty()) {
-                         log("Rx Thinking chunk: ${thinkingPart.length} chars")
-                         accumulatedThinking += thinkingPart
+                    // Parse token chunk (llama.cpp format)
+                    if (tokenChunk.isThinking) {
+                        accumulatedThinking += tokenChunk.text
+                        log("Rx Thinking chunk: ${tokenChunk.text.length} chars")
+                    } else {
+                        accumulatedResponse += tokenChunk.text
                     }
-                    
-                    accumulatedResponse += responsePart
                     
                     // Reconstruct content with standard format for UI parsing
                     val displayContent = if (accumulatedThinking.isNotEmpty()) {
@@ -998,7 +907,7 @@ class WizardViewModel {
                     }
                 }
 
-                log("Response complete (${currentContent.length} chars).")
+                log("Response complete (${accumulatedResponse.length} chars).")
             } catch (e: Exception) {
                 // handle error
                 log("Error generating response: ${e.stackTraceToString()}")

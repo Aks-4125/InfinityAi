@@ -1,6 +1,6 @@
 package com.infinityai.backend.indexing
 
-import com.infinityai.backend.OllamaClient
+import com.infinityai.backend.embeddings.EmbeddingEngine
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.launch
@@ -18,7 +18,7 @@ sealed class IndexingStatus {
 }
 
 class IndexingService(
-    private val ollamaClient: OllamaClient,
+    private val embeddingEngine: EmbeddingEngine,
     private val vectorDb: VectorDatabase,
     private val logger: (String) -> Unit = {},
 ) {
@@ -45,8 +45,8 @@ class IndexingService(
                                 val chunks = TextChunker.chunk(file.content)
 
                                 for ((index, chunk) in chunks.withIndex()) {
-                                    // Generate embedding
-                                    val embedding = ollamaClient.generateEmbeddings("nomic-embed-text", chunk)
+                                    // Generate embedding using llama.cpp
+                                    val embedding = embeddingEngine.generateEmbedding(chunk)
                                     if (embedding.isNotEmpty()) {
                                         val doc =
                                             VectorDocument(

@@ -9,7 +9,7 @@ import com.infinityai.ui.theme.GlassTheme
 import com.infinityai.ui.wizard.ChatScreen
 import com.infinityai.ui.wizard.IndexingScreen
 import com.infinityai.ui.wizard.ModelSelectionScreen
-import com.infinityai.ui.wizard.OllamaSetupScreen
+import com.infinityai.ui.wizard.ModelDownloadScreen
 import com.infinityai.ui.wizard.ProjectSelectionScreen
 import com.infinityai.ui.wizard.WelcomeScreen
 import com.infinityai.ui.wizard.WizardStep
@@ -44,8 +44,8 @@ fun App(
                     // Main Content
                     when (currentStep) {
                         WizardStep.Welcome -> WelcomeScreen(viewModel)
-                        WizardStep.OllamaSetup -> OllamaSetupScreen(viewModel)
-                        WizardStep.ModelSelection -> com.infinityai.ui.wizard.ModelSelectionScreen(viewModel)
+                        WizardStep.ModelSelection -> ModelSelectionScreen(viewModel)
+                        WizardStep.ModelDownload -> ModelDownloadScreen(viewModel)
                         WizardStep.ProjectSelection -> ProjectSelectionScreen(viewModel)
                         WizardStep.Indexing -> IndexingScreen(viewModel)
                         WizardStep.Chat -> ChatScreen(viewModel)

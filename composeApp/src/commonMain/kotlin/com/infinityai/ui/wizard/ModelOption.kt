@@ -7,5 +7,9 @@ data class ModelOption(
     val size: String,
     val recommendedFor: String,
     val licenseName: String,
-    val licenseDescription: String
+    val licenseDescription: String,
+    val requiredRamGb: Int,
+    val contextSize: Int,
+    val isDownloaded: Boolean
 )
+

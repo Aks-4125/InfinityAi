@@ -14,13 +14,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.RadioButtonChecked
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,9 +38,6 @@ import com.infinityai.ui.theme.GlassTypography
 fun ModelSelectionScreen(viewModel: WizardViewModel) {
     val availableModels = viewModel.availableModels
     val selectedModelId by viewModel.selectedChatModel.collectAsState()
-    val ollamaStatus by viewModel.ollamaStatus.collectAsState()
-    val downloadProgress by viewModel.downloadProgress.collectAsState()
-    val downloadMessage by viewModel.downloadMessage.collectAsState()
 
     Column(
         modifier = Modifier.fillMaxSize().padding(32.dp),
@@ -71,60 +67,23 @@ fun ModelSelectionScreen(viewModel: WizardViewModel) {
                 ModelOptionCard(
                     model = model,
                     isSelected = model.id == selectedModelId,
-                    onSelect = { viewModel.setChatModel(model.id) },
-                    enabled = ollamaStatus !is OllamaStatus.DownloadingModel && ollamaStatus !is OllamaStatus.Installing
+                    onSelect = { viewModel.setChatModel(model.id) }
                 )
             }
         }
 
         Spacer(Modifier.height(32.dp))
 
-        // Action Area
-        when (ollamaStatus) {
-            is OllamaStatus.DownloadingModel -> {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Downloading models... Please wait.", color = MaterialTheme.colorScheme.onSurface)
-                    Spacer(Modifier.height(8.dp))
-                    LinearProgressIndicator(
-                        progress = downloadProgress.toFloat(),
-                        modifier = Modifier.width(400.dp)
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        downloadMessage,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-                    )
-                }
+        // Continue Button
+        GlassButton(
+            onClick = { viewModel.nextStep() },
+            modifier = Modifier.width(250.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Download, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Continue")
             }
-            is OllamaStatus.Running -> {
-                // Download Complete / Ready
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        "✅ Model Ready!",
-                        color = com.infinityai.ui.theme.GlassSuccess,
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                    Spacer(Modifier.height(16.dp))
-                    GlassButton(onClick = { viewModel.nextStep() }) {
-                        Text("Proceed to Project Selection")
-                    }
-                }
-            }
-            is OllamaStatus.ModelMissing, OllamaStatus.Checking, OllamaStatus.NotRunning, OllamaStatus.NotInstalled -> {
-                // Ready to Download
-                GlassButton(
-                    onClick = { viewModel.downloadModel() },
-                    modifier = Modifier.width(250.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Download, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Download & Continue")
-                    }
-                }
-            }
-            else -> {}
         }
     }
 }
@@ -133,8 +92,7 @@ fun ModelSelectionScreen(viewModel: WizardViewModel) {
 fun ModelOptionCard(
     model: ModelOption,
     isSelected: Boolean,
-    onSelect: () -> Unit,
-    enabled: Boolean
+    onSelect: () -> Unit
 ) {
     val backgroundColor = if (isSelected) 
         MaterialTheme.colorScheme.primary.copy(alpha = 0.1f) 
@@ -151,7 +109,7 @@ fun ModelOptionCard(
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .background(backgroundColor)
-            .clickable(enabled = enabled, onClick = onSelect)
+            .clickable(onClick = onSelect)
             .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -183,6 +141,30 @@ fun ModelOptionCard(
                         .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f), RoundedCornerShape(4.dp))
                         .padding(horizontal = 4.dp, vertical = 2.dp)
                 )
+                
+                // Download Status Badge
+                if (model.isDownloaded) {
+                    Spacer(Modifier.width(8.dp))
+                    Row(
+                        modifier = Modifier
+                            .background(com.infinityai.ui.theme.GlassSuccess.copy(alpha = 0.2f), RoundedCornerShape(4.dp))
+                            .padding(horizontal = 6.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Default.CheckCircle,
+                            contentDescription = null,
+                            modifier = Modifier.size(12.dp),
+                            tint = com.infinityai.ui.theme.GlassSuccess
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            "Downloaded",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = com.infinityai.ui.theme.GlassSuccess
+                        )
+                    }
+                }
             }
             Spacer(Modifier.height(4.dp))
             Text(
