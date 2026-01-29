@@ -39,6 +39,11 @@ class LlamaCppBinaryManager {
         // Extract if not already present
         if (!targetFile.exists()) {
             extractBinary(binaryName, targetFile)
+            
+            // Also extract DLL dependencies for Windows
+            if (platform == Platform.WINDOWS) {
+                extractWindowsDependencies()
+            }
         }
         
         // Set executable permission on Unix-like systems
@@ -88,10 +93,10 @@ class LlamaCppBinaryManager {
             ?: throw IllegalStateException(
                 "llama.cpp binary not found in resources: $resourcePath\n" +
                 "Platform: $platform\n" +
-                "Please ensure binaries are extracted and placed in:\n" +
-                "  Windows: composeApp/src/commonMain/composeResources/binaries/windows/\n" +
-                "  macOS ARM: composeApp/src/commonMain/composeResources/binaries/macos-arm/\n" +
-                "  macOS Intel: composeApp/src/commonMain/composeResources/binaries/macos-intel/"
+                "Please ensure binaries are placed in:\n" +
+                "  Windows: composeApp/src/desktopMain/resources/binaries/windows/\n" +
+                "  macOS ARM: composeApp/src/desktopMain/resources/binaries/macos-arm/\n" +
+                "  macOS Intel: composeApp/src/desktopMain/resources/binaries/macos-intel/"
             )
         
         resourceStream.use { input ->
@@ -99,6 +104,34 @@ class LlamaCppBinaryManager {
         }
         
         println("LlamaCppBinaryManager: Extracted $binaryName to ${targetFile.absolutePath}")
+    }
+    
+    /**
+     * Extract all Windows DLL dependencies.
+     */
+    private fun extractWindowsDependencies() {
+        val dllNames = listOf(
+            "ggml.dll", "ggml-base.dll", "ggml-rpc.dll", "llama.dll", "mtmd.dll",
+            "libomp140.x86_64.dll",
+            "ggml-cpu-x64.dll", "ggml-cpu-sse42.dll", "ggml-cpu-haswell.dll",
+            "ggml-cpu-alderlake.dll", "ggml-cpu-cannonlake.dll", "ggml-cpu-cascadelake.dll",
+            "ggml-cpu-cooperlake.dll", "ggml-cpu-icelake.dll", "ggml-cpu-ivybridge.dll",
+            "ggml-cpu-piledriver.dll", "ggml-cpu-sandybridge.dll", "ggml-cpu-sapphirerapids.dll",
+            "ggml-cpu-skylakex.dll", "ggml-cpu-zen4.dll"
+        )
+        
+        for (dllName in dllNames) {
+            val targetFile = File(binaryDir, dllName)
+            if (!targetFile.exists()) {
+                try {
+                    extractBinary(dllName, targetFile)
+                    println("LlamaCppBinaryManager: Extracted $dllName")
+                } catch (e: Exception) {
+                    // Some DLLs might not exist, that's okay
+                    println("LlamaCppBinaryManager: Skipping $dllName (not found)")
+                }
+            }
+        }
     }
     
     /**

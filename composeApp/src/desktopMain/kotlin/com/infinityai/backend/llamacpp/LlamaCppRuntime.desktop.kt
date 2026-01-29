@@ -3,6 +3,7 @@ package com.infinityai.backend.llamacpp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 import java.io.BufferedReader
 import java.io.File
@@ -78,32 +79,61 @@ actual class LlamaCppRuntime {
             return@flow
         }
         
-        withContext(Dispatchers.IO) {
-            try {
+        try {
                 currentStatus = LlamaCppStatus.Generating(0)
                 
                 val binaryPath = binaryManager.getBinaryPath()
                 val command = buildGenerateCommand(binaryPath, currentConfig!!, prompt, options)
                 
+                println("LlamaCppRuntime: Full command: ${command.joinToString(" ")}")
+                println("LlamaCppRuntime: Prompt length: ${prompt.length} chars")
                 println("LlamaCppRuntime: Generating with command: ${command.take(5).joinToString(" ")}...")
                 
                 val processBuilder = ProcessBuilder(command)
-                processBuilder.redirectErrorStream(true)
+                // Don't redirect error stream - we want to read both separately
+                processBuilder.redirectErrorStream(false)
                 
                 val process = processBuilder.start()
                 currentProcess = process
                 
-                val reader = BufferedReader(InputStreamReader(process.inputStream))
-                var line: String?
+                // Read both stdout and stderr
+                val stdoutReader = BufferedReader(InputStreamReader(process.inputStream))
+                val stderrReader = BufferedReader(InputStreamReader(process.errorStream))
                 var tokensGenerated = 0
                 var inThinkingBlock = false
                 val fullOutput = StringBuilder()
                 
-                while (reader.readLine().also { line = it } != null) {
+                // Read stderr in background to see errors
+                val stderrThread = Thread {
+                    try {
+                        stderrReader.forEachLine { line ->
+                            println("LlamaCppRuntime: [STDERR] $line")
+                        }
+                    } catch (e: Exception) {
+                        // Ignore
+                    }
+                }
+                stderrThread.start()
+                
+                // Read stdout for actual output
+                var line: String?
+                while (stdoutReader.readLine().also { line = it } != null) {
                     val currentLine = line ?: continue
                     
-                    // llama.cpp outputs tokens on stdout
-                    // We need to parse the output and detect thinking tags for DeepSeek-R1
+                    println("LlamaCppRuntime: Output line: $currentLine")
+                    
+                    // Filter garbage from llama.cpp startup
+                    if (currentLine.trim().isEmpty() || 
+                        currentLine.startsWith("??") || 
+                        currentLine.startsWith("build") || 
+                        currentLine.startsWith("model") || 
+                        currentLine.startsWith("system info") ||
+                        currentLine.startsWith(">") || // Prompt echo
+                        currentLine == "available commands:" ||
+                        currentLine.trim().startsWith("/") // Command help
+                        ) {
+                        continue
+                    }
                     
                     // Check for thinking tags
                     if (currentLine.contains("<think>")) {
@@ -124,6 +154,8 @@ actual class LlamaCppRuntime {
                         
                         fullOutput.append(currentLine).append("\n")
                         currentStatus = LlamaCppStatus.Generating(tokensGenerated)
+                        
+                        println("LlamaCppRuntime: Emitted token chunk: ${currentLine.take(50)}...")
                     }
                 }
                 
@@ -140,13 +172,12 @@ actual class LlamaCppRuntime {
                 
                 println("LlamaCppRuntime: Generation completed, $tokensGenerated tokens")
                 
-            } catch (e: Exception) {
-                currentStatus = LlamaCppStatus.Error("Generation failed", e.message)
-                emit(TokenChunk("Error: ${e.message}", isDone = true))
-                e.printStackTrace()
-            }
+        } catch (e: Exception) {
+            currentStatus = LlamaCppStatus.Error("Generation failed", e.message)
+            emit(TokenChunk("Error: ${e.message}", isDone = true))
+            e.printStackTrace()
         }
-    }
+    }.flowOn(Dispatchers.IO)
     
     actual suspend fun generateEmbedding(text: String): List<Double> = withContext(Dispatchers.IO) {
         if (currentConfig == null) {
@@ -168,6 +199,8 @@ actual class LlamaCppRuntime {
             
             val output = reader.readText()
             process.waitFor()
+            
+            println("LlamaCppRuntime: Embedding command output:\n$output")
             
             // Parse embedding output - llama.cpp outputs embeddings as space-separated floats
             // Format: "0.123 -0.456 0.789 ..."
@@ -226,15 +259,15 @@ actual class LlamaCppRuntime {
             "--temp", options.temperature.toString(),
             "--top-p", options.topP.toString(),
             "--top-k", options.topK.toString(),
-            "--repeat-penalty", options.repeatPenalty.toString(),
-            "-p", prompt
+            "--repeat-penalty", options.repeatPenalty.toString()
         )
         
         // GPU layers
-        if (config.gpuLayers != 0) {
+        // GPU layers - disabled for now to fix invalid argument error
+        /*if (config.gpuLayers != 0) {
             command.add("-ngl")
             command.add(if (config.gpuLayers == -1) "999" else config.gpuLayers.toString())
-        }
+        }*/
         
         // Threads
         if (config.threads > 0) {
@@ -248,6 +281,10 @@ actual class LlamaCppRuntime {
             command.add(stop)
         }
         
+        // Prompt must be last
+        command.add("-p")
+        command.add(prompt)
+        
         return command
     }
     
@@ -258,8 +295,8 @@ actual class LlamaCppRuntime {
     ): List<String> {
         return listOf(
             binaryPath,
-            "-m", config.modelPath,
             "--embedding",
+            "-m", config.modelPath,
             "-p", text
         )
     }

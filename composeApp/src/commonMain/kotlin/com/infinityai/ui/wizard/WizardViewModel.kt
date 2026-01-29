@@ -30,7 +30,7 @@ class WizardViewModel {
     private val fileWatcherService = com.infinityai.service.FileWatcherService()
 
     // Theme State
-    private val _isDarkMode = MutableStateFlow(false) // Default to Light
+    private val _isDarkMode = MutableStateFlow(true) // Default to Dark because its my choice
     val isDarkMode = _isDarkMode.asStateFlow()
 
     // Debug Logs
@@ -71,10 +71,10 @@ class WizardViewModel {
     private val _availableModels = MutableStateFlow<List<ModelOption>>(emptyList())
     val availableModels: List<ModelOption> get() = _availableModels.value
 
-    private val _selectedChatModel = MutableStateFlow("deepseek-r1-7b-q4")
+    private val _selectedChatModel = MutableStateFlow("qwen2.5-coder-14b-q4")
     val selectedChatModel = _selectedChatModel.asStateFlow()
     
-    private val _contextWindowSize = MutableStateFlow(8192) // Default context window
+    private val _contextWindowSize = MutableStateFlow(14592) // Default context window (14.5K)
     val contextWindowSize = _contextWindowSize.asStateFlow()
 
     private val _currentStep = MutableStateFlow(WizardStep.Welcome)
@@ -497,9 +497,14 @@ class WizardViewModel {
                 _indexedFiles.value = newVectorDb.listFiles()
 
                 if (count == 0) {
-                    log("Existing workspace has 0 indexed files. Forcing re-index.")
+                    log("Existing workspace has 0 indexed files. Starting initial index.")
                     startIndexingProcess(path)
                 } else {
+                    log("Loaded existing index with $count documents")
+                    
+                    // Update file tree from indexed files
+                    updateFileTree()
+                    
                     // Start Watching
                     fileWatcherService.startWatching(path)
 

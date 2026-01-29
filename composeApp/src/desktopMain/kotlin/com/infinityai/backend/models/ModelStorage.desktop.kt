@@ -18,26 +18,12 @@ actual class ModelStorage {
     }
     
     actual fun getModelsDirectory(): String {
-        // Platform-specific app data directory
-        val userHome = System.getProperty("user.home")
-        val osName = System.getProperty("os.name").lowercase()
+        // Use application directory instead of system app data
+        // This makes the app more portable and keeps models with the application
+        val appDir = File(System.getProperty("user.dir"))
+        val modelsPath = File(appDir, "models")
         
-        val baseDir = when {
-            osName.contains("win") -> {
-                // Windows: %APPDATA%\InfinityAI\models
-                System.getenv("APPDATA") + File.separator + "InfinityAI"
-            }
-            osName.contains("mac") -> {
-                // macOS: ~/Library/Application Support/InfinityAI
-                "$userHome/Library/Application Support/InfinityAI"
-            }
-            else -> {
-                // Linux/Other: ~/.infinityai
-                "$userHome/.infinityai"
-            }
-        }
-        
-        return baseDir + File.separator + "models"
+        return modelsPath.absolutePath
     }
     
     actual fun getModelPath(modelId: String): String {

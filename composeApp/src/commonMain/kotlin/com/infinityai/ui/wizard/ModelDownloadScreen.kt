@@ -8,8 +8,12 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -17,11 +21,18 @@ import androidx.compose.ui.unit.dp
 import com.infinityai.backend.llamacpp.DownloadProgress
 import com.infinityai.ui.component.GlassButton
 import com.infinityai.ui.theme.GlassTypography
+import io.github.alexzhirkevich.compottie.LottieAnimation
+import io.github.alexzhirkevich.compottie.LottieCompositionSpec
+import io.github.alexzhirkevich.compottie.rememberLottieComposition
+import io.github.alexzhirkevich.compottie.rememberLottiePainter
+import org.jetbrains.compose.resources.ExperimentalResourceApi
+import infinityai.composeapp.generated.resources.Res
 
 /**
  * Screen for downloading GGUF models.
  * Shows progress bar, speed, ETA, and checksum validation.
  */
+@OptIn(ExperimentalResourceApi::class)
 @Composable
 fun ModelDownloadScreen(viewModel: WizardViewModel) {
     val downloadProgress by viewModel.downloadProgress.collectAsState()
@@ -60,10 +71,28 @@ fun ModelDownloadScreen(viewModel: WizardViewModel) {
                     modifier = Modifier.width(500.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    LinearProgressIndicator(
-                        progress = progress.progressPercent / 100f,
-                        modifier = Modifier.fillMaxWidth().height(8.dp)
-                    )
+                    // Lottie animation for download progress
+                    var animationBytes by remember { mutableStateOf<ByteArray?>(null) }
+                    
+                    LaunchedEffect(Unit) {
+                        try {
+                            animationBytes = Res.readBytes("files/progress.json")
+                        } catch (e: Exception) {
+                            e.printStackTrace()
+                        }
+                    }
+                    
+                    if (animationBytes != null) {
+                        val composition by rememberLottieComposition(
+                            LottieCompositionSpec.JsonString(animationBytes!!.decodeToString()),
+                        )
+                        
+                        LottieAnimation(
+                            composition = composition,
+                            progress = { progress.progressPercent / 100f },
+                            modifier = Modifier.size(200.dp)
+                        )
+                    }
 
                     Spacer(Modifier.height(16.dp))
 
@@ -221,3 +250,4 @@ private fun formatDuration(seconds: Long): String {
         else -> "${secs}s"
     }
 }
+//deep dive into code, help me write new screen with sign in feature, use mvvm approach like used in code using uicreator compose VM and usecase, ui creator uses own ui library components and should use same

@@ -4,6 +4,7 @@ import com.infinityai.backend.llamacpp.DownloadProgress
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
@@ -33,8 +34,7 @@ class ModelDownloader(
     fun downloadModel(modelId: String): Flow<DownloadProgress> = flow {
         emit(DownloadProgress.Idle)
         
-        withContext(Dispatchers.IO) {
-            try {
+        try {
                 val modelInfo = ModelRegistry.getModelById(modelId)
                     ?: throw IllegalArgumentException("Unknown model ID: $modelId")
                 
@@ -42,7 +42,7 @@ class ModelDownloader(
                 if (storage.isModelDownloaded(modelId)) {
                     println("ModelDownloader: Model $modelId already downloaded")
                     emit(DownloadProgress.Completed)
-                    return@withContext
+                    return@flow
                 }
                 
                 // Check disk space
@@ -52,7 +52,7 @@ class ModelDownloader(
                         "Insufficient disk space. Required: ${formatBytes(modelInfo.sizeBytes)}, Available: ${formatBytes(availableSpace)}",
                         canRetry = false
                     ))
-                    return@withContext
+                    return@flow
                 }
                 
                 val targetPath = storage.getModelPath(modelId)
@@ -79,7 +79,7 @@ class ModelDownloader(
                 val responseCode = connection.responseCode
                 if (responseCode != HttpURLConnection.HTTP_OK && responseCode != HttpURLConnection.HTTP_PARTIAL) {
                     emit(DownloadProgress.Error("HTTP error: $responseCode", canRetry = true))
-                    return@withContext
+                    return@flow
                 }
                 
                 val totalSize = connection.contentLengthLong + existingSize
@@ -132,7 +132,7 @@ class ModelDownloader(
                             "Checksum mismatch! Expected: ${modelInfo.sha256Checksum}, Got: $actualChecksum",
                             canRetry = true
                         ))
-                        return@withContext
+                        return@flow
                     }
                     
                     println("ModelDownloader: Checksum verified")
@@ -143,16 +143,15 @@ class ModelDownloader(
                 
                 println("ModelDownloader: Download completed for $modelId")
                 emit(DownloadProgress.Completed)
-                
-            } catch (e: Exception) {
-                e.printStackTrace()
-                emit(DownloadProgress.Error(
-                    message = "Download failed: ${e.message}",
-                    canRetry = true
-                ))
-            }
+            
+        } catch (e: Exception) {
+            e.printStackTrace()
+            emit(DownloadProgress.Error(
+                message = "Download failed: ${e.message}",
+                canRetry = true
+            ))
         }
-    }
+    }.flowOn(Dispatchers.IO)
     
     /**
      * Calculate SHA-256 checksum of a file.
