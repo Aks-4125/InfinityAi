@@ -1,13 +1,29 @@
 package com.infinityai.backend.llamacpp
 
+import io.ktor.client.*
+import io.ktor.client.call.*
+import io.ktor.client.engine.cio.*
+import io.ktor.client.plugins.contentnegotiation.*
+import io.ktor.client.request.*
+import io.ktor.http.*
+import io.ktor.serialization.kotlinx.json.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.double
+import kotlinx.serialization.json.jsonPrimitive
 import java.io.BufferedReader
 import java.io.File
 import java.io.InputStreamReader
+import java.net.ServerSocket
+
 
 /**
  * Desktop implementation of LlamaCppRuntime using subprocess management.
@@ -24,6 +40,15 @@ actual class LlamaCppRuntime {
     private var currentProcess: Process? = null
     private var currentConfig: ModelLoadConfig? = null
     private var currentStatus: LlamaCppStatus = LlamaCppStatus.Idle
+    
+    private val client = HttpClient(CIO) {
+        install(ContentNegotiation) {
+            json(Json { 
+                ignoreUnknownKeys = true 
+                prettyPrint = true
+            })
+        }
+    }
     
     actual suspend fun loadModel(config: ModelLoadConfig): Boolean = withContext(Dispatchers.IO) {
         try {
@@ -79,15 +104,25 @@ actual class LlamaCppRuntime {
             return@flow
         }
         
+        var promptFile: File? = null
+        
         try {
                 currentStatus = LlamaCppStatus.Generating(0)
                 
+                // Write prompt to temp file to avoid command line limits/issues
+                // Normalize line endings for safety
+                val safePrompt = prompt.replace("\r\n", "\n")
+                promptFile = File.createTempFile("llama_prompt_", ".txt")
+                promptFile.writeText(safePrompt, Charsets.UTF_8)
+                // promptFile.deleteOnExit() // Fail-safe
+                
+                println("LlamaCppRuntime: Prompt written to: ${promptFile.absolutePath} (${safePrompt.length} chars)")
+                
                 val binaryPath = binaryManager.getBinaryPath()
-                val command = buildGenerateCommand(binaryPath, currentConfig!!, prompt, options)
+                val command = buildGenerateCommand(binaryPath, currentConfig!!, promptFile.absolutePath, options)
                 
                 println("LlamaCppRuntime: Full command: ${command.joinToString(" ")}")
-                println("LlamaCppRuntime: Prompt length: ${prompt.length} chars")
-                println("LlamaCppRuntime: Generating with command: ${command.take(5).joinToString(" ")}...")
+                println("LlamaCppRuntime: Generating...")
                 
                 val processBuilder = ProcessBuilder(command)
                 // Don't redirect error stream - we want to read both separately
@@ -176,8 +211,74 @@ actual class LlamaCppRuntime {
             currentStatus = LlamaCppStatus.Error("Generation failed", e.message)
             emit(TokenChunk("Error: ${e.message}", isDone = true))
             e.printStackTrace()
+        } finally {
+            // Cleanup prompt file
+            try {
+                if (promptFile?.exists() == true) {
+                    promptFile.delete()
+                    println("LlamaCppRuntime: Deleted prompt file")
+                }
+            } catch (e: Exception) {
+                println("LlamaCppRuntime: Failed to delete prompt file: ${e.message}")
+            }
         }
     }.flowOn(Dispatchers.IO)
+    
+    // ...
+    
+    private fun buildGenerateCommand(
+        binaryPath: String,
+        config: ModelLoadConfig,
+        promptFilePath: String,
+        options: GenerationOptions
+    ): List<String> {
+        val command = mutableListOf<String>()
+        command.add(binaryPath)
+        
+        // Model
+        command.add("-m")
+        command.add(config.modelPath)
+        
+        // Context setup
+        command.add("-c")
+        command.add(config.contextSize.toString())
+        
+        // Generation params
+        command.add("-n")
+        command.add(options.maxTokens.toString())
+        
+        command.add("--temp")
+        command.add(options.temperature.toString())
+        
+        command.add("--top-p")
+        command.add(options.topP.toString())
+        
+        command.add("--top-k")
+        command.add(options.topK.toString())
+        
+        command.add("--repeat-penalty")
+        command.add(options.repeatPenalty.toString())
+        
+        // Threads
+        if (config.threads > 0) {
+            command.add("-t")
+            command.add(config.threads.toString())
+        }
+        
+        // Reverse prompts (Stop sequences)
+        options.stopSequences.forEach { stop ->
+            if (stop.isNotEmpty()) {
+                command.add("--reverse-prompt")
+                command.add(stop)
+            }
+        }
+        
+        // Prompt file
+        command.add("-f")
+        command.add(promptFilePath)
+        
+        return command
+    }
     
     actual suspend fun generateEmbedding(text: String): List<Double> = withContext(Dispatchers.IO) {
         if (currentConfig == null) {
@@ -185,34 +286,117 @@ actual class LlamaCppRuntime {
             return@withContext emptyList()
         }
         
+        var serverProcess: Process? = null
         try {
-            val binaryPath = binaryManager.getBinaryPath()
-            val command = buildEmbeddingCommand(binaryPath, currentConfig!!, text)
+            val binaryPath = binaryManager.getServerBinaryPath()
+            val port = findFreePort()
             
-            println("LlamaCppRuntime: Generating embedding...")
+            // Start llama-server restricted to embeddings
+            val command = listOf(
+                binaryPath,
+                "-m", currentConfig!!.modelPath,
+                "--embedding",
+                "--port", port.toString(),
+                "--ctx-size", currentConfig!!.contextSize.toString(),
+                "-ngl", "0" // Force CPU for stability unless configured otherwise
+            )
             
-            val processBuilder = ProcessBuilder(command)
-            processBuilder.redirectErrorStream(true)
+            println("LlamaCppRuntime: Starting embedding server on port $port...")
+            val pb = ProcessBuilder(command)
+            pb.redirectErrorStream(true)
+            serverProcess = pb.start()
             
-            val process = processBuilder.start()
-            val reader = BufferedReader(InputStreamReader(process.inputStream))
+            // Read stdout in background to avoid buffer filling and for debugging
+            val reader = BufferedReader(InputStreamReader(serverProcess.inputStream))
+            val logThread = Thread {
+                try {
+                    reader.forEachLine { line ->
+                        // println("LlamaServer: $line") // Uncomment for verbose logs
+                    }
+                } catch (e: Exception) {}
+            }
+            logThread.start()
             
-            val output = reader.readText()
-            process.waitFor()
+            // Wait for server to be ready
+            if (!waitForServer(port)) {
+                println("LlamaCppRuntime: Server failed to start within timeout")
+                return@withContext emptyList()
+            }
             
-            println("LlamaCppRuntime: Embedding command output:\n$output")
+            println("LlamaCppRuntime: Generating embedding via HTTP...")
             
-            // Parse embedding output - llama.cpp outputs embeddings as space-separated floats
-            // Format: "0.123 -0.456 0.789 ..."
-            val embedding = parseEmbeddingOutput(output)
+            // Llama.cpp server embedding endpoint
+            val response = client.post("http://127.0.0.1:$port/embedding") {
+                contentType(ContentType.Application.Json)
+                setBody(EmbeddingRequest(content = text))
+            }
             
-            println("LlamaCppRuntime: Generated embedding with ${embedding.size} dimensions")
-            embedding
+            if (response.status != HttpStatusCode.OK) {
+                println("LlamaCppRuntime: Server returned error: ${response.status}")
+                return@withContext emptyList()
+            }
+            
+            val result = response.body<List<EmbeddingResponseItem>>()
+            if (result.isEmpty()) {
+                println("LlamaCppRuntime: Empty embedding response")
+                return@withContext emptyList()
+            }
+            
+            val item = result[0]
+            val embeddingJson = item.embedding
+            
+            val vector = if (embeddingJson is JsonArray) {
+                // Check if it's a list of doubles or list of list of doubles
+                if (embeddingJson.isNotEmpty() && embeddingJson[0] is JsonArray) {
+                    // Nested array [[0.1, ...]] - take first
+                    (embeddingJson[0] as JsonArray).map { it.jsonPrimitive.double }
+                } else {
+                    // Flat array [0.1, ...]
+                    embeddingJson.map { it.jsonPrimitive.double }
+                }
+            } else {
+                emptyList()
+            }
+            
+            println("LlamaCppRuntime: Generated embedding with ${vector.size} dimensions")
+            return@withContext vector
             
         } catch (e: Exception) {
             println("LlamaCppRuntime: Failed to generate embedding: ${e.message}")
             e.printStackTrace()
-            emptyList()
+            return@withContext emptyList()
+        } finally {
+            serverProcess?.destroy()
+            // serverProcess?.waitFor() // Don't block independently, let basic cleanup happen
+            try {
+                // Give it a moment to die gracefully
+                delay(100)
+                if (serverProcess?.isAlive == true) {
+                    serverProcess.destroyForcibly()
+                }
+            } catch (e: Exception) {}
+        }
+    }
+
+    private suspend fun waitForServer(port: Int, timeoutMs: Long = 10000): Boolean {
+        val start = System.currentTimeMillis()
+        while (System.currentTimeMillis() - start < timeoutMs) {
+            try {
+                val response = client.get("http://127.0.0.1:$port/health")
+                if (response.status == HttpStatusCode.OK) return true
+            } catch (e: Exception) {
+                // Ignore connection reuse errors
+            }
+            delay(500)
+        }
+        return false
+    }
+
+    private fun findFreePort(): Int {
+        try {
+            ServerSocket(0).use { return it.localPort }
+        } catch (e: Exception) {
+            return 8089 // Fallback
         }
     }
     
@@ -245,85 +429,15 @@ actual class LlamaCppRuntime {
         return listOf(binaryPath, "--version")
     }
     
-    private fun buildGenerateCommand(
-        binaryPath: String,
-        config: ModelLoadConfig,
-        prompt: String,
-        options: GenerationOptions
-    ): List<String> {
-        val command = mutableListOf(
-            binaryPath,
-            "-m", config.modelPath,
-            "-c", config.contextSize.toString(),
-            "-n", options.maxTokens.toString(),
-            "--temp", options.temperature.toString(),
-            "--top-p", options.topP.toString(),
-            "--top-k", options.topK.toString(),
-            "--repeat-penalty", options.repeatPenalty.toString()
-        )
-        
-        // GPU layers
-        // GPU layers - disabled for now to fix invalid argument error
-        /*if (config.gpuLayers != 0) {
-            command.add("-ngl")
-            command.add(if (config.gpuLayers == -1) "999" else config.gpuLayers.toString())
-        }*/
-        
-        // Threads
-        if (config.threads > 0) {
-            command.add("-t")
-            command.add(config.threads.toString())
-        }
-        
-        // Stop sequences
-        options.stopSequences.forEach { stop ->
-            command.add("--reverse-prompt")
-            command.add(stop)
-        }
-        
-        // Prompt must be last
-        command.add("-p")
-        command.add(prompt)
-        
-        return command
-    }
-    
-    private fun buildEmbeddingCommand(
-        binaryPath: String,
-        config: ModelLoadConfig,
-        text: String
-    ): List<String> {
-        return listOf(
-            binaryPath,
-            "--embedding",
-            "-m", config.modelPath,
-            "-p", text
-        )
-    }
-    
-    private fun parseEmbeddingOutput(output: String): List<Double> {
-        // llama.cpp with --embedding flag outputs vectors in the format:
-        // "embedding 0: 0.123 -0.456 0.789 ..."
-        // We need to extract the numbers
-        
-        val lines = output.lines()
-        for (line in lines) {
-            if (line.trim().startsWith("embedding") || line.contains("vector")) {
-                // Extract numbers after the colon or other delimiter
-                val vectorPart = line.substringAfter(":")
-                    .trim()
-                    .split(Regex("\\s+"))
-                    .mapNotNull { it.toDoubleOrNull() }
-                
-                if (vectorPart.isNotEmpty()) {
-                    return vectorPart
-                }
-            }
-        }
-        
-        // Fallback: try to parse entire output as space-separated numbers
-        return output.trim()
-            .split(Regex("\\s+"))
-            .mapNotNull { it.toDoubleOrNull() }
-    }
 }
+
+@Serializable
+private data class EmbeddingRequest(
+    val content: String
+)
+
+@Serializable
+private data class EmbeddingResponseItem(
+    val embedding: JsonElement
+)
+

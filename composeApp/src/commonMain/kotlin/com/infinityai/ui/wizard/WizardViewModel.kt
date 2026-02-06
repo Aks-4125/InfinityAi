@@ -921,6 +921,31 @@ class WizardViewModel {
             }
         }
     }
+
+    /**
+     * Called when the application is shutting down.
+     * Cleans up resources, stops processes, and saves state.
+     */
+    suspend fun cleanup() {
+        log("App shutdown initiated. Cleaning up resources...")
+        
+        try {
+            // Unload chat model
+            if (llamaRuntime.isModelLoaded()) {
+                log("Unloading chat model...")
+                llamaRuntime.unloadModel()
+            }
+            
+            // Shutdown embedding engine
+            log("Shutting down embedding engine...")
+            embeddingEngine.shutdown()
+            
+            log("Cleanup complete.")
+        } catch (e: Exception) {
+            log("Error during cleanup: ${e.message}")
+            e.printStackTrace()
+        }
+    }
 }
 
 data class ChatMessage(val content: String, val isUser: Boolean, val timestamp: Long = 0)

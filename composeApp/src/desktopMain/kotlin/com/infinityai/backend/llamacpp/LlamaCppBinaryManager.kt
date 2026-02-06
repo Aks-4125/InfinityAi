@@ -55,6 +55,29 @@ class LlamaCppBinaryManager {
     }
     
     /**
+     * Get the path to the llama-server binary for the current platform.
+     * Extracts from resources if not already extracted.
+     * 
+     * @return Absolute path to llama-server binary
+     */
+    fun getServerBinaryPath(): String {
+        val binaryName = "llama-server" + if (platform == Platform.WINDOWS) ".exe" else ""
+        val targetFile = File(binaryDir, binaryName)
+        
+        // Extract if not already present
+        if (!targetFile.exists()) {
+            extractBinary(binaryName, targetFile)
+        }
+        
+        // Set executable permission on Unix-like systems
+        if (platform != Platform.WINDOWS) {
+            targetFile.setExecutable(true, false)
+        }
+        
+        return targetFile.absolutePath
+    }
+    
+    /**
      * Detect the current platform and architecture.
      */
     private fun detectPlatform(): Platform {
@@ -149,7 +172,7 @@ class LlamaCppBinaryManager {
      * Get platform information for debugging.
      */
     fun getPlatformInfo(): String {
-        return "Platform: $platform, Binary: llama-cli${if (platform == Platform.WINDOWS) ".exe" else ""}"
+        return "Platform: $platform, Binary: llama-cli${if (platform == Platform.WINDOWS) ".exe" else ""}, Server: llama-server${if (platform == Platform.WINDOWS) ".exe" else ""}"
     }
     
     enum class Platform {

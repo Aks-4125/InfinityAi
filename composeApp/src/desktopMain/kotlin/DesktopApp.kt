@@ -16,6 +16,8 @@ import infinityai.composeapp.generated.resources.app_icon
 import org.jetbrains.compose.resources.ExperimentalResourceApi
 import org.jetbrains.compose.resources.painterResource
 
+import kotlinx.coroutines.runBlocking
+
 @OptIn(ExperimentalResourceApi::class)
 
 fun main() {
@@ -41,8 +43,15 @@ fun main() {
             position = WindowPosition.Aligned(Alignment.Center)
         )
 
+        val onExit = {
+            runBlocking {
+                viewModel.cleanup()
+            }
+            exitApplication()
+        }
+
         Window(
-            onCloseRequest = ::exitApplication,
+            onCloseRequest = onExit,
             title = "InfinityAi",
             state = state,
             icon = painterResource(Res.drawable.app_icon),
@@ -54,7 +63,7 @@ fun main() {
                 WindowFrame(
                     state = state,
                     title = "InfinityAi",
-                    onCloseRequest = ::exitApplication,
+                    onCloseRequest = onExit,
                     isThinking = isAnswerLoading,
                     isCustomWindow = isCustomWindow
                 ) {
