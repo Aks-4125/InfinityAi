@@ -18,12 +18,12 @@ data class PullRequest(val name: String)
 
 @InternalSerializationApi
 @Serializable
-data class GenerateRequest(val model: String, val prompt: String, val stream: Boolean, val think: Boolean? = null, val options: Map<String, JsonElement>? = null)
+data class GenerateRequest(val model: String, val prompt: String, val stream: Boolean, val think: Boolean? = null, val context: List<Int>? = null, val options: Map<String, JsonElement>? = null)
 
 @InternalSerializationApi
 @Serializable
 // Add thinking field for DeepSeek-R1 and other reasoning models
-data class GenerateResponse(val response: String? = null, val thinking: String? = null)
+data class GenerateResponse(val response: String? = null, val thinking: String? = null, val context: List<Int>? = null)
 
 @InternalSerializationApi
 @Serializable

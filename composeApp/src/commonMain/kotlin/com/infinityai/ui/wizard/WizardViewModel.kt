@@ -190,7 +190,7 @@ class WizardViewModel {
     )
     val availableModels = _availableModels // Expose as list directly or state flow if dynamic
 
-    private val _selectedChatModel = MutableStateFlow(_availableModels[0].id)
+    private val _selectedChatModel = MutableStateFlow("qwen2.5-coder:14b")
     val selectedChatModel = _selectedChatModel.asStateFlow()
     
     private val _contextWindowSize = MutableStateFlow(9216) // Default 8k
@@ -473,6 +473,60 @@ class WizardViewModel {
         return listOf(convert(rootNode))
     }
 
+    private fun getChatsFilePath(workspaceId: String): String {
+        val appDir = com.infinityai.platform.PlatformStorage.getAppDataDir()
+        val suffix = if (appDir.endsWith("/") || appDir.endsWith("\\")) "" else "/"
+        return "${appDir}${suffix}chats_$workspaceId.json"
+    }
+
+    private fun saveChats() {
+        if (!com.infinityai.platform.FeatureDriver.shouldEnableChatHistory) return
+        val workspaceId = currentWorkspace?.id ?: return
+        val path = getChatsFilePath(workspaceId)
+        val tabs = _tabs.value
+        scope.launch(Dispatchers.IO) {
+            try {
+                // Use built-in serialization if available or manual JSON for simplicity if quick
+                // Since we added @Serializable, we can use Json
+                val json = kotlinx.serialization.json.Json { prettyPrint = true; ignoreUnknownKeys = true }
+                val content = json.encodeToString(kotlinx.serialization.builtins.ListSerializer(ChatTab.serializer()), tabs)
+                com.infinityai.platform.PlatformStorage.writeText(path, content)
+                log("Saved ${tabs.size} chats to $path")
+            } catch (e: Exception) {
+                log("Error saving chats: ${e.message}")
+            }
+        }
+    }
+
+    private fun loadChats(workspaceId: String) {
+        if (!com.infinityai.platform.FeatureDriver.shouldEnableChatHistory) return
+        val path = getChatsFilePath(workspaceId)
+        scope.launch(Dispatchers.IO) {
+            try {
+                if (com.infinityai.platform.PlatformStorage.exists(path)) {
+                    val content = com.infinityai.platform.PlatformStorage.readText(path)
+                    if (!content.isNullOrBlank()) {
+                         val json = kotlinx.serialization.json.Json { prettyPrint = true; ignoreUnknownKeys = true }
+                         val loadedTabs = json.decodeFromString(kotlinx.serialization.builtins.ListSerializer(ChatTab.serializer()), content)
+                         _tabs.value = loadedTabs
+                         if (loadedTabs.isNotEmpty()) {
+                             _activeTabId.value = loadedTabs.last().id
+                             // load file content if needed
+                             loadedTabs.last().filePath?.let { fp ->
+                                 _activeFileContent.value = com.infinityai.platform.PlatformStorage.readText(fp)
+                             }
+                         }
+                         log("Loaded ${loadedTabs.size} chats from disk.")
+                    }
+                } else {
+                     log("No saved chats found for this workspace.")
+                }
+            } catch (e: Exception) {
+                log("Error loading chats: ${e.message}")
+            }
+        }
+    }
+
     fun openFileTab(path: String) {
         val filename = path.replace("\\", "/").split("/").last()
 
@@ -497,6 +551,8 @@ class WizardViewModel {
         _tabs.value += newTab
         _activeTabId.value = newTabId
         _currentStep.value = WizardStep.Chat
+        
+        saveChats()
     }
 
     fun openNewTab() {
@@ -505,9 +561,15 @@ class WizardViewModel {
         _tabs.value += newTab
         _activeTabId.value = newId
         _activeFileContent.value = null // No file
+        
+        saveChats()
     }
 
     fun closeTab(tabId: String) {
+        deleteChat(tabId)
+    }
+
+    fun deleteChat(tabId: String) {
         val currentTabs = _tabs.value.toMutableList()
         currentTabs.removeAll { it.id == tabId }
 
@@ -533,6 +595,7 @@ class WizardViewModel {
             }
         }
         _tabs.value = currentTabs
+        saveChats()
     }
 
     fun setActiveTab(tabId: String) {
@@ -602,6 +665,9 @@ class WizardViewModel {
                 } else {
                     // Start Watching
                     fileWatcherService.startWatching(path)
+
+                    // Load Chat History
+                    loadChats(existing.id)
 
                     // Go directly to Chat
                     _currentStep.value = WizardStep.Chat
@@ -678,6 +744,9 @@ class WizardViewModel {
                  log("Single file workspace has 0 indexed files. Forcing index.")
                  startIndexingProcess(path)
              } else {
+                 // Load Chat History
+                 loadChats(id)
+                 
                  // Go directly to Chat
                  _currentStep.value = WizardStep.Chat
              }
@@ -879,10 +948,24 @@ class WizardViewModel {
 
                 val tab = _tabs.value.find { it.id == tabId }
                 val messages = tab?.messages ?: emptyList()
-                val historyStr =
-                    messages.takeLast(10).joinToString("\n") { msg ->
+                
+                // Context Logic:
+                // If we have a native context (List<Int>), we do NOT need to inject manual history.
+                // If we don't (first turn or context lost), we inject the manual history.
+                val useNativeContext = tab?.context != null && tab.context.isNotEmpty()
+                
+                val historySection = if (useNativeContext) {
+                    "" // Context already has history
+                } else {
+                    val historyStr = messages.takeLast(10).joinToString("\n") { msg ->
                         if (msg.isUser) "User: ${msg.content}" else "Assistant: ${msg.content}"
                     }
+                    """
+                    <history>
+                    $historyStr
+                    </history>
+                    """.trimIndent()
+                }
 
                 val prompt =
                     """
@@ -904,9 +987,7 @@ class WizardViewModel {
                     $contextText
                     </code_context>
                     
-                    <history>
-                    $historyStr
-                    </history>
+                    $historySection
                     
                     <user_query>
                     $query
@@ -942,14 +1023,20 @@ class WizardViewModel {
                 var isFirstChunk = true
                 var accumulatedThinking = ""
                 var accumulatedResponse = ""
+                var finalContext: List<Int>? = null
                 
                 // Only request thinking for reasoning models
                 val useThinking = chatModel.contains("r1", ignoreCase = true)
                 
-                ollamaClient.generateStream(chatModel, prompt, useThinking, options).collect { res ->
+                ollamaClient.generateStream(chatModel, prompt, useThinking, tab?.context, options).collect { res ->
                     if (isFirstChunk) {
                         log("Stream started.")
                         isFirstChunk = false
+                    }
+                    
+                    // Capture context if present (usually in last chunk)
+                    if (res.context != null) {
+                        finalContext = res.context
                     }
                     
                     val thinkingPart = res.thinking ?: ""
@@ -983,6 +1070,17 @@ class WizardViewModel {
                 }
                 log("Stream completed. Thinking: ${accumulatedThinking.length}, Response: ${accumulatedResponse.length}")
                 
+                // Save Context Logic
+                if (finalContext != null) {
+                    log("Updating context for tab $tabId (${finalContext!!.size} tokens)")
+                    val liveTabs = _tabs.value.toMutableList()
+                    val liveIndex = liveTabs.indexOfFirst { it.id == tabId }
+                    if (liveIndex != -1) {
+                         liveTabs[liveIndex] = liveTabs[liveIndex].copy(context = finalContext)
+                         _tabs.value = liveTabs
+                    }
+                }
+
                 if (accumulatedResponse.isBlank() && accumulatedThinking.isBlank()) {
                      // Fallback for empty response
                      val errorMsg = "⚠️ No response received from Ollama. The model might be failing or the context is too large."
@@ -997,6 +1095,9 @@ class WizardViewModel {
                         }
                     }
                 }
+                
+                // Persist state
+                saveChats()
 
                 log("Response complete (${currentContent.length} chars).")
             } catch (e: Exception) {
@@ -1009,11 +1110,16 @@ class WizardViewModel {
     }
 }
 
+@InternalSerializationApi
+@kotlinx.serialization.Serializable
 data class ChatMessage(val content: String, val isUser: Boolean, val timestamp: Long = 0)
 
+@InternalSerializationApi
+@kotlinx.serialization.Serializable
 data class ChatTab(
     val id: String,
     val title: String,
     val filePath: String? = null,
     val messages: List<ChatMessage> = emptyList(),
+    val context: List<Int>? = null
 )

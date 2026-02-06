@@ -15,4 +15,7 @@ object FeatureDriver {
 
     // Feature: Show "Thinking" state with collapsible UI (e.g. for DeepSeek-R1)
     const val shouldEnableThinkingUi: Boolean = true
+
+    // Feature: Show Chat History pane and management
+    const val shouldEnableChatHistory: Boolean = true
 }

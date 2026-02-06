@@ -1,3 +1,5 @@
+@file:OptIn(kotlinx.serialization.InternalSerializationApi::class)
+
 package com.infinityai.ui.wizard
 
 import androidx.compose.foundation.background
@@ -40,6 +42,7 @@ import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -258,27 +261,67 @@ fun ChatScreenContent(
 
                 Spacer(Modifier.height(24.dp))
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                // Sidebar Toggle (Files vs History)
+                var sidebarMode by remember { mutableStateOf(SidebarMode.Files) }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    // Toggle Button (Always visible first)
+                    if (com.infinityai.platform.FeatureDriver.shouldEnableChatHistory) {
+                         IconButton(
+                             onClick = { sidebarMode = if (sidebarMode == SidebarMode.Files) SidebarMode.History else SidebarMode.Files },
+                             modifier = Modifier.size(32.dp)
+                         ) {
+                            Icon(
+                                imageVector = if (sidebarMode == SidebarMode.Files) androidx.compose.material.icons.Icons.Default.List else androidx.compose.material.icons.Icons.Default.Description,
+                                contentDescription = "Toggle View",
+                                tint = com.infinityai.ui.theme.GlassAccent,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                    }
+
+                    // Title
                     Text(
-                        text = "Project Explorer",
-                        style = GlassTypography.headlineSmall,
+                        text = if (sidebarMode == SidebarMode.Files) "Explorer" else "History",
+                        style = GlassTypography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    IconButton(onClick = onRefreshProjectContext) {
-                        Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = "Refresh Context",
-                            tint = com.infinityai.ui.theme.GlassAccent,
-                        )
+                    
+                    if (sidebarMode == SidebarMode.Files) {
+                         IconButton(onClick = onRefreshProjectContext) {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = "Refresh Context",
+                                tint = com.infinityai.ui.theme.GlassAccent,
+                            )
+                        }
+                    } else {
+                         IconButton(onClick = onOpenNewTab) {
+                              Icon(
+                                 imageVector = Icons.Default.Add,
+                                 contentDescription = "New Chat",
+                                 tint = com.infinityai.ui.theme.GlassAccent,
+                             )
+                         }
                     }
-                    IconButton(onClick = onClearHistory) {
-                        Icon(
-                            imageVector = Icons.Default.Delete,
-                            contentDescription = "Reset Project",
-                            tint = com.infinityai.ui.theme.GlassStateError,
-                        )
+
+                    if (sidebarMode == SidebarMode.Files) {
+                        IconButton(onClick = onClearHistory) {
+                            Icon(
+                                imageVector = Icons.Default.Delete,
+                                contentDescription = "Reset Project",
+                                tint = com.infinityai.ui.theme.GlassStateError,
+                            )
+                        }
                     }
+                    
                     IconButton(onClick = { showSettings = true }) {
                         Icon(
                             imageVector = Icons.Default.Settings,
@@ -287,9 +330,11 @@ fun ChatScreenContent(
                         )
                     }
                 }
+                
+                // (Logic continues to next section, removed duplicate block)
 
                 Text(
-                    text = "Indexed Chunks: $docCount",
+                    text = if (sidebarMode == SidebarMode.Files) "Indexed Chunks: $docCount" else "${tabs.size} Active Chats",
                     style = GlassTypography.labelSmall, // caption -> labelSmall/bodySmall
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -298,53 +343,98 @@ fun ChatScreenContent(
                 HorizontalDivider(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.2f))
                 Spacer(Modifier.height(16.dp))
 
-                // Search Bar
-                GlassTextField(
-                    value = searchQuery,
-                    onValueChange = onSearchQueryChange,
-                    placeholder = "Search files...",
-                    modifier = Modifier.fillMaxWidth().height(50.dp),
-                )
-
-                Spacer(Modifier.height(8.dp))
-
-                Spacer(Modifier.height(8.dp))
-
-                if (searchQuery.isBlank()) {
-                    FileTree(
-                        items = fileTree,
-                        onItemClick = { node ->
-                            if (!node.isDirectory) {
-                                onOpenFileTab(node.path)
-                            }
-                        },
-                        modifier = Modifier.weight(1f),
+                if (sidebarMode == SidebarMode.Files) {
+                    // --- FILES VIEW ---
+                    // Search Bar
+                    GlassTextField(
+                        value = searchQuery,
+                        onValueChange = onSearchQueryChange,
+                        placeholder = "Search files...",
+                        modifier = Modifier.fillMaxWidth().height(50.dp),
                     )
+
+                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(8.dp))
+
+                    if (searchQuery.isBlank()) {
+                        FileTree(
+                            items = fileTree,
+                            onItemClick = { node ->
+                                if (!node.isDirectory) {
+                                    onOpenFileTab(node.path)
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    } else {
+                        LazyColumn(modifier = Modifier.weight(1f)) {
+                            items(searchResults) { node ->
+                                Row(
+                                    modifier =
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .clickable { onOpenFileTab(node.path) }
+                                            .padding(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        Icons.Default.Description,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = node.name,
+                                        style = GlassTypography.bodyMedium, // body2 -> bodyMedium
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    }
                 } else {
+                    // --- HISTORY VIEW ---
                     LazyColumn(modifier = Modifier.weight(1f)) {
-                        items(searchResults) { node ->
+                        items(tabs) { tab ->
+                            val isActive = tab.id == activeTabId
                             Row(
-                                modifier =
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .clickable { onOpenFileTab(node.path) }
-                                        .padding(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onSetActiveTab(tab.id) }
+                                    .background(
+                                        if (isActive) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f) else Color.Transparent,
+                                        RoundedCornerShape(8.dp)
+                                    )
+                                    .padding(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
-                                    Icons.Default.Description,
+                                    imageVector = if (tab.filePath != null) Icons.Default.Description else androidx.compose.material.icons.Icons.Default.List,
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(16.dp),
+                                    tint = if (isActive) com.infinityai.ui.theme.GlassAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(Modifier.width(8.dp))
                                 Text(
-                                    text = node.name,
-                                    style = GlassTypography.bodyMedium, // body2 -> bodyMedium
-                                    color = MaterialTheme.colorScheme.onSurface,
+                                    text = tab.title.ifBlank { "New Chat" },
+                                    style = GlassTypography.bodyMedium,
+                                    color = if (isActive) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
                                 )
+                                
+                                IconButton(onClick = { onCloseTab(tab.id) }, modifier = Modifier.size(24.dp)) {
+                                    Icon(
+                                        Icons.Default.Close,
+                                        contentDescription = "Delete Chat",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha=0.5f),
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -587,8 +677,9 @@ fun ChatScreenContent(
                     }
                 }
             }
-        }
     }
+}
+
 }
 
 @Preview
@@ -797,4 +888,9 @@ fun parseThinking(content: String): ThinkingContent {
         val answer = content.substring(endIndex + endTag.length).trimStart()
         return ThinkingContent(thought, answer)
     }
+}
+
+enum class SidebarMode {
+    Files,
+    History
 }

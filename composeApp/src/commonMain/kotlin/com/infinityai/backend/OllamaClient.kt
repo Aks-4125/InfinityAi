@@ -109,13 +109,14 @@ class OllamaClient {
         model: String,
         prompt: String,
         think: Boolean = false,
+        context: List<Int>? = null,
         options: Map<String, kotlinx.serialization.json.JsonElement>? = null,
     ): Flow<GenerateResponse> =
         flow {
             try {
                 client.preparePost("$baseUrl/api/generate") {
                     contentType(ContentType.Application.Json)
-                    setBody(GenerateRequest(model = model, prompt = prompt, stream = true, think = think, options = options))
+                    setBody(GenerateRequest(model = model, prompt = prompt, stream = true, think = think, context = context, options = options))
                 }.execute { response ->
                     if (response.status.value != 200) {
                         println("OllamaClient: HTTP Error ${response.status.value}")
@@ -152,13 +153,14 @@ class OllamaClient {
     suspend fun generate(
         model: String,
         prompt: String,
+        context: List<Int>? = null,
         options: Map<String, kotlinx.serialization.json.JsonElement>? = null,
     ): String {
         return try {
             val response: GenerateResponse =
                 client.post("$baseUrl/api/generate") {
                     contentType(ContentType.Application.Json)
-                    setBody(GenerateRequest(model = model, prompt = prompt, stream = false, options = options))
+                    setBody(GenerateRequest(model = model, prompt = prompt, stream = false, context = context, options = options))
                 }.body()
             response.response ?: ""
         } catch (e: Exception) {
