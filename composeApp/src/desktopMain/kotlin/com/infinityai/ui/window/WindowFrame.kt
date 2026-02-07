@@ -39,10 +39,18 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.TileMode
 import com.infinityai.platform.FeatureDriver
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.onPointerEvent
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.unit.IntOffset
+import com.infinityai.ui.wizard.OllamaStatus
 
 @Composable
 fun WindowScope.WindowFrame(
@@ -50,7 +58,7 @@ fun WindowScope.WindowFrame(
     title: String,
     onCloseRequest: () -> Unit,
     content: @Composable () -> Unit
-) = WindowFrame(state, title, onCloseRequest, false, true, content)
+) = WindowFrame(state, title, onCloseRequest, isThinking = false, isCustomWindow = true, content = content)
 
 @Composable
 fun WindowScope.WindowFrame(
@@ -58,6 +66,7 @@ fun WindowScope.WindowFrame(
     title: String,
     onCloseRequest: () -> Unit,
     isThinking: Boolean,
+    ollamaStatus: OllamaStatus = OllamaStatus.Checking,
     isCustomWindow: Boolean = true,
     content: @Composable () -> Unit
 ) {
@@ -85,12 +94,17 @@ fun WindowScope.WindowFrame(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            // Title
-                            Text(
-                                text = title,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f)
-                            )
+                            // Title & Status
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Text(
+                                    text = title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f)
+                                )
+                                
+                                // Status Indicator
+                                StatusIndicator(status = ollamaStatus)
+                            }
 
                             // Window Controls
                             Row(
@@ -140,15 +154,70 @@ fun WindowScope.WindowFrame(
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun StatusIndicator(status: OllamaStatus) {
+    val color = when (status) {
+        is OllamaStatus.Running -> Color(0xFF00C853) // Green
+        is OllamaStatus.NotRunning,
+        is OllamaStatus.NotInstalled,
+        is OllamaStatus.ModelMissing -> Color(0xFFFF1744) // Red
+        else -> Color(0xFFFFD600) // Yellow
+    }
+
+    val tooltipText = when (status) {
+        is OllamaStatus.Running -> "Ollama Service: Running"
+        is OllamaStatus.NotRunning -> "Ollama Service: Not Running"
+        is OllamaStatus.Checking -> "Checking Service..."
+        is OllamaStatus.Installing -> "Starting Service..."
+        is OllamaStatus.DownloadingModel -> "Downloading Model..."
+        else -> "Ollama Status: Unknown"
+    }
+
+    var showTooltip by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+
+    Box(
+        modifier = Modifier
+            .onPointerEvent(PointerEventType.Enter) { showTooltip = true }
+            .onPointerEvent(PointerEventType.Exit) { showTooltip = false }
+    ) {
+         Box(
+            modifier = Modifier
+                .size(8.dp)
+                .clip(CircleShape)
+                .background(color)
+        )
+
+        if (showTooltip) {
+             androidx.compose.ui.window.Popup(
+                 alignment = Alignment.BottomCenter,
+                 offset = IntOffset(0, 20)
+             ) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    shape = RoundedCornerShape(4.dp),
+                    shadowElevation = 4.dp
+                ) {
+                    Text(
+                        text = tooltipText,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+             }
+        }
+    }
+}
+
 @Composable
 private fun ThinkingIndicator(modifier: Modifier = Modifier) {
-    val infiniteTransition = androidx.compose.animation.core.rememberInfiniteTransition()
+    val infiniteTransition = rememberInfiniteTransition()
     val offsetAnimation = infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = 2000f,
-        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-            animation = androidx.compose.animation.core.tween(2000, easing = androidx.compose.animation.core.LinearEasing),
-            repeatMode = androidx.compose.animation.core.RepeatMode.Restart
+        animationSpec = infiniteRepeatable(
+            animation = tween(2000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
         )
     )
 
@@ -169,11 +238,11 @@ private fun ThinkingIndicator(modifier: Modifier = Modifier) {
             .fillMaxWidth()
             .height(4.dp)
             .background(
-                brush = androidx.compose.ui.graphics.Brush.linearGradient(
+                brush = Brush.linearGradient(
                     colors = rainbowColors,
                     start = androidx.compose.ui.geometry.Offset(offsetAnimation.value - 1000f, 0f),
                     end = androidx.compose.ui.geometry.Offset(offsetAnimation.value, 0f),
-                    tileMode = androidx.compose.ui.graphics.TileMode.Mirror
+                    tileMode = TileMode.Mirror
                 )
             )
             .blur(8.dp) // Spread the glow upwards

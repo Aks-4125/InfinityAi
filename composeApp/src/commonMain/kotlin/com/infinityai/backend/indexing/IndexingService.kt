@@ -8,6 +8,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.delay
 
 sealed class IndexingStatus {
     data class Progress(val filesIndexed: Int, val totalFiles: Int, val currentFile: String) : IndexingStatus()
@@ -33,7 +34,7 @@ class IndexingService(
                 val totalFiles = files.size
                 logger("Found $totalFiles files to index.")
 
-                val semaphore = Semaphore(5) // Limit concurrent embedding requests
+                val semaphore = Semaphore(2) // Balanced concurrency to avoid CPU exhaustion
                 val mutex = Mutex()
                 var processed = 0
 
@@ -46,7 +47,7 @@ class IndexingService(
 
                                 for ((index, chunk) in chunks.withIndex()) {
                                     // Generate embedding
-                                    val embedding = ollamaClient.generateEmbeddings("nomic-embed-text", chunk)
+                                    val embedding = ollamaClient.generateEmbeddings("nomic-embed-text", chunk, maxRetries = 5)
                                     if (embedding.isNotEmpty()) {
                                         val doc =
                                             VectorDocument(

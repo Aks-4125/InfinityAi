@@ -1,4 +1,4 @@
-package com.infinityai.ui.wizard
+                                                                                                                                                    package com.infinityai.ui.wizard
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -23,9 +23,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.foundation.Image
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,8 +36,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.infinityai.ui.component.GlassButton
+import com.infinityai.ui.component.GlassButton
 import com.infinityai.ui.theme.GlassTypography
+import io.github.alexzhirkevich.compottie.LottieCompositionSpec
+import io.github.alexzhirkevich.compottie.rememberLottieComposition
+import io.github.alexzhirkevich.compottie.rememberLottiePainter
+import org.jetbrains.compose.resources.*
+import infinityai.composeapp.generated.resources.Res
 
+@OptIn(ExperimentalResourceApi::class)
 @Composable
 fun ModelSelectionScreen(viewModel: WizardViewModel) {
     val availableModels = viewModel.availableModels
@@ -84,16 +94,42 @@ fun ModelSelectionScreen(viewModel: WizardViewModel) {
             is OllamaStatus.DownloadingModel -> {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("Downloading models... Please wait.", color = MaterialTheme.colorScheme.onSurface)
-                    Spacer(Modifier.height(8.dp))
-                    LinearProgressIndicator(
-                        progress = downloadProgress.toFloat(),
-                        modifier = Modifier.width(400.dp)
-                    )
+                    Spacer(Modifier.height(16.dp))
+                    
+                    var jsonString by remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+                    
+                    androidx.compose.runtime.LaunchedEffect(Unit) {
+                        try {
+                            // Using string path API
+                            val bytes = Res.readBytes("files/progress.json")
+                            jsonString = bytes.decodeToString()
+                        } catch (e: Exception) {
+                            e.printStackTrace()
+                        }
+                    }
+
+                    if (jsonString != null) {
+                        val composition by rememberLottieComposition(
+                            LottieCompositionSpec.JsonString(jsonString!!)
+                        )
+
+                        Image(
+                            painter = rememberLottiePainter(
+                                composition = composition,
+                                progress = downloadProgress.toFloat(), 
+                            ),
+                            contentDescription = "Download Progress",
+                            modifier = Modifier.size(200.dp)
+                        )
+                    } else {
+                         CircularProgressIndicator()
+                    }
+
                     Spacer(Modifier.height(8.dp))
                     Text(
                         downloadMessage,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface 
                     )
                 }
             }

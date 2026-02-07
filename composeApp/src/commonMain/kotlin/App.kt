@@ -24,6 +24,9 @@ import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.unit.dp
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.LaunchedEffect
 
 @Composable
 fun App(
@@ -33,6 +36,13 @@ fun App(
     val currentStep by viewModel.currentStep.collectAsState()
     val isDarkMode by viewModel.isDarkMode.collectAsState()
     val currentLanguage by viewModel.currentLanguage.collectAsState()
+
+    val snackbarHostState = remember { SnackbarHostState() }
+    LaunchedEffect(viewModel) {
+        viewModel.uiMessage.collect { message ->
+            snackbarHostState.showSnackbar(message)
+        }
+    }
 
     androidx.compose.runtime.key(currentLanguage) {
         // Theme is now provided by the platform entry point (DesktopApp / MainActivity)
@@ -65,6 +75,13 @@ fun App(
                             tint = androidx.compose.material3.MaterialTheme.colorScheme.onSurface, // Updated to use dynamic theme color
                         )
                     }
+
+                    SnackbarHost(
+                        hostState = snackbarHostState,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(16.dp)
+                    )
                 }
             }
 

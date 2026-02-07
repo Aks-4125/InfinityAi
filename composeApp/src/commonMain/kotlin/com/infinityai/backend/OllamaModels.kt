@@ -45,7 +45,7 @@ data class PullResponse(
 sealed class PullProgress {
     data class Status(val status: String) : PullProgress()
 
-    data class Downloading(val progress: Double, val status: String) : PullProgress()
+    data class Downloading(val progress: Double, val status: String, val completedBytes: Long = 0, val totalBytes: Long = 0) : PullProgress()
 
     object Completed : PullProgress()
 

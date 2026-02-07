@@ -56,6 +56,7 @@ fun main() {
                     title = "InfinityAi",
                     onCloseRequest = ::exitApplication,
                     isThinking = isAnswerLoading,
+                    ollamaStatus = viewModel.ollamaStatus.collectAsState().value,
                     isCustomWindow = isCustomWindow
                 ) {
                     App(

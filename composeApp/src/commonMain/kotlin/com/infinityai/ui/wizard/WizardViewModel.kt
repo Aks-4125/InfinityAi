@@ -6,12 +6,15 @@ import com.infinityai.domain.FileEvent
 import com.infinityai.ui.component.FileNode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.InternalSerializationApi
 import kotlin.math.absoluteValue
-
+import kotlin.math.pow
 
 
 @OptIn(InternalSerializationApi::class)
@@ -34,6 +37,7 @@ class WizardViewModel {
         val entry = "DEBUG: $message"
         _debugLogs.value += entry
         println(entry)
+        System.out.flush() // Force immediate output
     }
 
     fun toggleTheme() {
@@ -63,9 +67,19 @@ class WizardViewModel {
     private val _ollamaStatus = MutableStateFlow<OllamaStatus>(OllamaStatus.Checking)
     val ollamaStatus = _ollamaStatus.asStateFlow()
 
+    // Model Preload State
+    private val _modelPreloadStatus = MutableStateFlow("Idle")
+    val modelPreloadStatus = _modelPreloadStatus.asStateFlow()
+
+    private val _isModelPreloaded = MutableStateFlow(false)
+    val isModelPreloaded = _isModelPreloaded.asStateFlow()
+
     // Workspace State
     private val _workspaces = MutableStateFlow<List<com.infinityai.domain.ProjectWorkspace>>(emptyList())
     val workspaces = _workspaces.asStateFlow()
+
+    // Feature Flag: Status Indicator
+    val isStatusIndicatorEnabled = MutableStateFlow(true)
 
     init {
         scope.launch(Dispatchers.IO) {
@@ -85,13 +99,44 @@ class WizardViewModel {
                 updateFileTree()
             }
         }
+
+        startHealthCheckLoop()
+    }
+
+    private fun startHealthCheckLoop() {
+        scope.launch(Dispatchers.IO) {
+            while (true) {
+                if (isStatusIndicatorEnabled.value) {
+                    val isRunning = ollamaManager.isOllamaRunning()
+                    
+                    if (isRunning) {
+                         if (_ollamaStatus.value != OllamaStatus.Running) {
+                             _ollamaStatus.value = OllamaStatus.Running
+                         }
+                         kotlinx.coroutines.delay(60000) // 1 minute
+                    } else {
+                         if (_ollamaStatus.value != OllamaStatus.NotRunning) {
+                             _ollamaStatus.value = OllamaStatus.NotRunning
+                         }
+                         kotlinx.coroutines.delay(5000) // 5 seconds
+                    }
+                } else {
+                     kotlinx.coroutines.delay(5000)
+                }
+            }
+        }
     }
 
     fun nextStep() {
         when (_currentStep.value) {
             WizardStep.Welcome -> {
                 _currentStep.value = WizardStep.OllamaSetup
-                checkOllamaService()
+                // checkOllamaService() // Polling loop handles this now, but we can double check
+                if (_ollamaStatus.value == OllamaStatus.Running) {
+                    // Already running, maybe just ensure model availability?
+                    // Let's keep existing logic but acknowledge polling
+                }
+                checkOllamaService() // Trigger explicit check (warmup potential)
             }
             WizardStep.OllamaSetup -> {
                 _currentStep.value = WizardStep.ModelSelection
@@ -104,7 +149,14 @@ class WizardViewModel {
 
     fun setChatModel(modelId: String) {
         _selectedChatModel.value = modelId
+        _isModelPreloaded.value = false // Reset preload status when model changes
+        _modelPreloadStatus.value = "Idle"
         checkSelectedModelAvailability()
+        
+        // If we're already in chat, preload the new model
+        if (_currentStep.value == WizardStep.Chat) {
+            preloadModelAndCheckHealth()
+        }
     }
     
     fun setContextWindowSize(size: Int) {
@@ -179,6 +231,15 @@ class WizardViewModel {
             licenseDescription = "Permissive license allowing commercial use and modification."
         ),
         ModelOption(
+            id = "qwen2.5-coder:7b",
+            name = "Qwen2.5-Coder 7B",
+            description = "Faster responses with lower resource usage.",
+            size = "~4.7GB",
+            recommendedFor = "General coding tasks",
+            licenseName = "Qwen License",
+            licenseDescription = "Community license. Free for research & commercial use (<100M MAU)."
+        ),
+        ModelOption(
             id = "qwen2.5-coder:14b",
             name = "Qwen2.5-Coder 14B",
             description = "Optimized for large codebases and refactoring.",
@@ -190,10 +251,10 @@ class WizardViewModel {
     )
     val availableModels = _availableModels // Expose as list directly or state flow if dynamic
 
-    private val _selectedChatModel = MutableStateFlow("qwen2.5-coder:14b")
+    private val _selectedChatModel = MutableStateFlow("qwen2.5-coder:7b")
     val selectedChatModel = _selectedChatModel.asStateFlow()
     
-    private val _contextWindowSize = MutableStateFlow(9216) // Default 8k
+    private val _contextWindowSize = MutableStateFlow(9216) // 4k for better performance with 7B model
     val contextWindowSize = _contextWindowSize.asStateFlow()
     
 
@@ -227,10 +288,14 @@ class WizardViewModel {
                         when (progress) {
                             is com.infinityai.backend.PullProgress.Downloading -> {
                                 _downloadProgress.value = progress.progress
+                                val stats = formatDownloadProgress(progress.completedBytes, progress.totalBytes)
+                                val percent = (progress.progress * 100).toInt()
+                                _downloadMessage.value = "$percent% ($stats)"
                             }
                             is com.infinityai.backend.PullProgress.Completed -> {
                                 nomicSuccess = true
                                 _downloadProgress.value = 1.0
+                                _downloadMessage.value = "Download complete!"
                             }
                             is com.infinityai.backend.PullProgress.Status -> {
                                 _downloadMessage.value = "Status: ${progress.status}"
@@ -262,6 +327,9 @@ class WizardViewModel {
                        when (progress) {
                            is com.infinityai.backend.PullProgress.Downloading -> {
                                _downloadProgress.value = progress.progress
+                               val stats = formatDownloadProgress(progress.completedBytes, progress.totalBytes)
+                               val percent = (progress.progress * 100).toInt()
+                               _downloadMessage.value = "$percent% ($stats)"
                            }
                            is com.infinityai.backend.PullProgress.Completed -> {
                                chatModelSuccess = true
@@ -630,9 +698,29 @@ class WizardViewModel {
     private val _docCount = MutableStateFlow(0)
     val docCount = _docCount.asStateFlow()
 
+    // UI Messages (Snackbars)
+    private val _uiMessage = kotlinx.coroutines.flow.MutableSharedFlow<String>()
+    val uiMessage = _uiMessage.asSharedFlow()
+
     // Select or Open Project
     fun selectProject(path: String) {
         scope.launch(Dispatchers.IO) {
+            // Always check/start Ollama to ensure warmup and verify connection
+            _ollamaStatus.value = OllamaStatus.Checking
+            log("Verifying Ollama connection...")
+            val started = ollamaManager.startOllama()
+            
+            if (!started) {
+                val msg = "Ollama not found or not running. Cannot open project."
+                log("$msg Path: $path")
+                _ollamaStatus.value = OllamaStatus.NotRunning
+                _uiMessage.emit(msg)
+                return@launch
+            }
+            
+            _ollamaStatus.value = OllamaStatus.Running
+            log("Ollama connection verified.")
+
             val id = path.hashCode().absoluteValue.toString() // Stable-ish ID
             val existing = workspaceRepository.getWorkspaceById(id)
 
@@ -669,8 +757,9 @@ class WizardViewModel {
                     // Load Chat History
                     loadChats(existing.id)
 
-                    // Go directly to Chat
+                    // Go directly to Chat and preload model
                     _currentStep.value = WizardStep.Chat
+                    preloadModelAndCheckHealth()
                 }
             } else {
                 // New Project Logic
@@ -705,6 +794,20 @@ class WizardViewModel {
     // Single File Selection
     fun selectFile(path: String) {
         scope.launch(Dispatchers.IO) {
+            // Always check/start Ollama to ensure warmup and verify connection
+            _ollamaStatus.value = OllamaStatus.Checking
+            log("Verifying Ollama connection for file mode...")
+            val started = ollamaManager.startOllama()
+            
+            if (!started) {
+                val msg = "Ollama not found. Cannot open file."
+                log("$msg Path: $path")
+                _ollamaStatus.value = OllamaStatus.NotRunning
+                _uiMessage.emit(msg)
+                return@launch
+            }
+            _ollamaStatus.value = OllamaStatus.Running
+
             val id = path.hashCode().absoluteValue.toString() // Stable-ish ID
             val fileName = path.replace("\\", "/").split("/").last()
 
@@ -747,8 +850,9 @@ class WizardViewModel {
                  // Load Chat History
                  loadChats(id)
                  
-                 // Go directly to Chat
+                 // Go directly to Chat and preload model
                  _currentStep.value = WizardStep.Chat
+                 preloadModelAndCheckHealth()
              }
              
              // Auto-open the file tab
@@ -864,8 +968,63 @@ class WizardViewModel {
     private val _isAnswerLoading = MutableStateFlow(false)
     val isAnswerLoading = _isAnswerLoading.asStateFlow()
 
+    fun preloadModelAndCheckHealth() {
+        scope.launch {
+            log("[PRELOAD] Starting model health check and preload...")
+            _modelPreloadStatus.value = "Checking Ollama health..."
+            
+            try {
+                // 1. Health check
+                log("[PRELOAD STEP 1] Verifying Ollama health...")
+                val health = try {
+                    ollamaClient.checkHealth()
+                } catch (e: Exception) {
+                    log("[PRELOAD] Health check failed: ${e.message}")
+                    false
+                }
+                
+                if (!health) {
+                    _modelPreloadStatus.value = "⚠ Ollama not responding"
+                    _isModelPreloaded.value = false
+                    log("[PRELOAD] ✗ Ollama is not healthy")
+                    return@launch
+                }
+                
+                log("[PRELOAD] ✓ Ollama is healthy")
+                _modelPreloadStatus.value = "Loading model ${_selectedChatModel.value}... (may take 2-5 minutes)"
+                
+                // 2. Load model - but don't block message submission if it times out
+                log("[PRELOAD STEP 2] Pre-loading model into memory...")
+                val chatModel = _selectedChatModel.value
+                val modelLoaded = try {
+                    ollamaClient.warmupModel(chatModel)
+                } catch (e: Exception) {
+                    log("[PRELOAD] Model loading error: ${e.message}")
+                    false
+                }
+                
+                if (modelLoaded) {
+                    _modelPreloadStatus.value = "✓ Ready to chat!"
+                    _isModelPreloaded.value = true
+                    log("[PRELOAD] ✓ Model is loaded and ready")
+                } else {
+                    _modelPreloadStatus.value = "✓ Model loading in background (responses will be slower on first message)"
+                    _isModelPreloaded.value = true // Allow sending even if warmup times out
+                    log("[PRELOAD] ⚠ Model preload timed out - still loading or will load on first message")
+                }
+                
+            } catch (e: Exception) {
+                _modelPreloadStatus.value = "✓ Model ready (loading in background)"
+                _isModelPreloaded.value = true // Don't block user
+                log("[PRELOAD] Error during preload: ${e.message} - allowing user to proceed")
+            }
+        }
+    }
+
     fun navigateToChat() {
         _currentStep.value = WizardStep.Chat
+        // Auto-preload model when navigating to chat
+        preloadModelAndCheckHealth()
     }
 
     fun submitQuery(query: String) {
@@ -893,9 +1052,17 @@ class WizardViewModel {
                 log("Query: '$query'")
 
                 // 1. Generate embedding (Always useful for general knowledge)
-                val queryEmbedding = ollamaClient.generateEmbeddings(MODEL_EMBEDDING, query)
+                log("[STEP 1] Generating query embedding...")
+                val queryEmbedding = try {
+                    ollamaClient.generateEmbeddings(MODEL_EMBEDDING, query, maxRetries = 0)
+                } catch (e: Exception) {
+                    log("[STEP 1] Failed to generate embedding: ${e.message}. Proceeding without context.")
+                    emptyList()
+                }
+                log("[STEP 1] Query embedding generated: ${queryEmbedding.size} dimensions")
 
                 // 2. Determine Context based on Mode
+                log("[STEP 2] Determining context mode...")
                 val contextText: String
                 val tabId = _activeTabId.value
                 val activeTab = _tabs.value.find { it.id == tabId }
@@ -949,22 +1116,19 @@ class WizardViewModel {
                 val tab = _tabs.value.find { it.id == tabId }
                 val messages = tab?.messages ?: emptyList()
                 
-                // Context Logic:
-                // If we have a native context (List<Int>), we do NOT need to inject manual history.
-                // If we don't (first turn or context lost), we inject the manual history.
-                val useNativeContext = tab?.context != null && tab.context.isNotEmpty()
-                
-                val historySection = if (useNativeContext) {
-                    "" // Context already has history
-                } else {
-                    val historyStr = messages.takeLast(10).joinToString("\n") { msg ->
-                        if (msg.isUser) "User: ${msg.content}" else "Assistant: ${msg.content}"
-                    }
+                // Build conversation history from messages
+                val historyStr = messages.takeLast(10).joinToString("\n") { msg ->
+                    if (msg.isUser) "User: ${msg.content}" else "Assistant: ${msg.content}"
+                }
+                log("\n\n history == $historyStr\n")
+                val historySection = if (historyStr.isNotEmpty()) {
                     """
                     <history>
                     $historyStr
                     </history>
                     """.trimIndent()
+                } else {
+                    ""
                 }
 
                 val prompt =
@@ -999,15 +1163,64 @@ class WizardViewModel {
                 log("Est. Prompt Tokens: ~$estTokens")
 //                log("Prompt Preview: ${prompt.take(100).replace("\n", " ")}...")
 
-                // 4. Generate answer
                 val chatModel = _selectedChatModel.value
                 val contextSize = _contextWindowSize.value
+                
+                // Check if model exists
+                log("[STEP 3.5] Verifying model $chatModel exists...")
+                try {
+                    val installedModels = ollamaClient.getTags()
+                    if (!installedModels.any { it.contains(chatModel.split(":")[0]) }) {
+                        log("CRITICAL: Model $chatModel is NOT installed. Ollama will try to pull it, which may cause a long hang.")
+                        // Optional: You could trigger a download here or abort
+                    } else {
+                        log("Model $chatModel found in installed models.")
+                    }
+                } catch (e: Exception) {
+                    log("Warning: Failed to verify model existence: ${e.message}")
+                }
+
                 log("Sending request to Ollama ($chatModel) with ctx=$contextSize...")
                 
                 val options = mapOf("num_ctx" to kotlinx.serialization.json.JsonPrimitive(contextSize))
 
+                // Health check before streaming
+                log("[STEP 3.6] Verifying Ollama health...")
+                val ollama_healthy = try {
+                    val health = ollamaClient.checkHealth()
+                    if (health) {
+                        log("✓ Ollama is healthy and responsive")
+                        true
+                    } else {
+                        log("✗ Ollama is not responding to health checks")
+                        false
+                    }
+                } catch (e: Exception) {
+                    log("✗ Health check failed: ${e.message}")
+                    false
+                }
+
+                if (!ollama_healthy) {
+                    throw Exception("Ollama is not responding to health checks. The server may be overloaded or crashed. Try: 1) Restart Ollama, 2) Check system resources, 3) Check network connectivity")
+                }
+
+                // Warmup model - loads it into memory for faster response
+                log("[STEP 3.7] Pre-loading model into memory (this may take 2-5 minutes on first call)...")
+                val modelWarmed = try {
+                    ollamaClient.warmupModel(chatModel)
+                } catch (e: Exception) {
+                    log("Warning: Model warmup timed out or failed: ${e.message}")
+                    false
+                }
+                
+                if (modelWarmed) {
+                    log("✓ Model is loaded and ready")
+                } else {
+                    log("⚠ Model warmup timed out - still loading in background (normal for large models on first load)")
+                    log("Proceeding with inference request - first response may take extra time while model loads...")
+                }
+
                 // Prepare entries for streaming
-                var currentContent = ""
                 val currentTabs = _tabs.value.toMutableList()
                 val index = currentTabs.indexOfFirst { it.id == tabId }
                 
@@ -1023,63 +1236,58 @@ class WizardViewModel {
                 var isFirstChunk = true
                 var accumulatedThinking = ""
                 var accumulatedResponse = ""
-                var finalContext: List<Int>? = null
                 
                 // Only request thinking for reasoning models
                 val useThinking = chatModel.contains("r1", ignoreCase = true)
                 
-                ollamaClient.generateStream(chatModel, prompt, useThinking, tab?.context, options).collect { res ->
-                    if (isFirstChunk) {
-                        log("Stream started.")
-                        isFirstChunk = false
-                    }
-                    
-                    // Capture context if present (usually in last chunk)
-                    if (res.context != null) {
-                        finalContext = res.context
-                    }
-                    
-                    val thinkingPart = res.thinking ?: ""
-                    val responsePart = res.response ?: ""
-                    
-                    if (thinkingPart.isNotEmpty()) {
-                         log("Rx Thinking chunk: ${thinkingPart.length} chars")
-                         accumulatedThinking += thinkingPart
-                    }
-                    
-                    accumulatedResponse += responsePart
-                    
-                    // Reconstruct content with standard format for UI parsing
-                    val displayContent = if (accumulatedThinking.isNotEmpty()) {
-                        "<think>$accumulatedThinking</think>\n$accumulatedResponse"
-                    } else {
-                        accumulatedResponse
-                    }
-                    
-                    // Update the last message (which is the AI response we just added)
-                    val liveTabs = _tabs.value.toMutableList()
-                    val liveIndex = liveTabs.indexOfFirst { it.id == tabId }
-                    if (liveIndex != -1) {
-                        val msgs = liveTabs[liveIndex].messages.toMutableList()
-                        if (msgs.isNotEmpty() && !msgs.last().isUser) {
-                            msgs[msgs.lastIndex] = msgs.last().copy(content = displayContent)
-                            liveTabs[liveIndex] = liveTabs[liveIndex].copy(messages = msgs)
-                            _tabs.value = liveTabs
+                log("[STEP 4.1] Calling generateStream...")
+                try {
+                    withTimeout(420000L) { // 7-minute timeout: warmup (240s) + retries (30+60+60 = 150s)
+                        ollamaClient.generateStream(chatModel, prompt, useThinking, null, options).collect { res ->
+                            if (isFirstChunk) {
+                                log("Stream started.")
+                                isFirstChunk = false
+                            }
+                            
+                            val thinkingPart = res.thinking ?: ""
+                            val responsePart = res.response ?: ""
+                            
+                            if (thinkingPart.isNotEmpty()) {
+                                 log("Rx Thinking chunk: ${thinkingPart.length} chars")
+                                 accumulatedThinking += thinkingPart
+                            }
+                            
+                            accumulatedResponse += responsePart
+                            log("[CHUNK] Received: thinking=${thinkingPart.length}, response=${responsePart.length}, total=${accumulatedResponse.length}")
+                            
+                            // Reconstruct content with standard format for UI parsing
+                            val displayContent = if (accumulatedThinking.isNotEmpty()) {
+                                "<think>$accumulatedThinking</think>\n$accumulatedResponse"
+                            } else {
+                                accumulatedResponse
+                            }
+                            
+                            // Update the last message (which is the AI response we just added)
+                            val liveTabs = _tabs.value.toMutableList()
+                            val liveIndex = liveTabs.indexOfFirst { it.id == tabId }
+                            if (liveIndex != -1) {
+                                val msgs = liveTabs[liveIndex].messages.toMutableList()
+                                if (msgs.isNotEmpty() && !msgs.last().isUser) {
+                                    msgs[msgs.lastIndex] = msgs.last().copy(content = displayContent)
+                                    liveTabs[liveIndex] = liveTabs[liveIndex].copy(messages = msgs)
+                                    log("[UI UPDATE] Updating state with ${displayContent.length} chars")
+                                    _tabs.value = liveTabs
+                                    log("[UI UPDATE] State updated successfully")
+                                }
+                            }
                         }
                     }
+                } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+                    log("ERROR: Request timed out after 7 minutes. Ollama is taking too long to respond.")
+                    throw Exception("Ollama timeout (420s). The model is unresponsive or taking too long. Possible solutions: 1) Restart Ollama service, 2) Check system RAM/GPU memory (model might not fit), 3) Use a smaller model (e.g., 7B instead of 14B), 4) Reduce context window size, 5) Check for CPU/GPU throttling or thermal issues")
                 }
                 log("Stream completed. Thinking: ${accumulatedThinking.length}, Response: ${accumulatedResponse.length}")
                 
-                // Save Context Logic
-                if (finalContext != null) {
-                    log("Updating context for tab $tabId (${finalContext!!.size} tokens)")
-                    val liveTabs = _tabs.value.toMutableList()
-                    val liveIndex = liveTabs.indexOfFirst { it.id == tabId }
-                    if (liveIndex != -1) {
-                         liveTabs[liveIndex] = liveTabs[liveIndex].copy(context = finalContext)
-                         _tabs.value = liveTabs
-                    }
-                }
 
                 if (accumulatedResponse.isBlank() && accumulatedThinking.isBlank()) {
                      // Fallback for empty response
@@ -1099,12 +1307,13 @@ class WizardViewModel {
                 // Persist state
                 saveChats()
 
-                log("Response complete (${currentContent.length} chars).")
+                log("Response complete (${accumulatedResponse.length} chars).")
             } catch (e: Exception) {
                 // handle error
                 log("Error generating response: ${e.stackTraceToString()}")
             } finally {
                 _isAnswerLoading.value = false
+                log("Loading state set to false")
             }
         }
     }
@@ -1123,3 +1332,41 @@ data class ChatTab(
     val messages: List<ChatMessage> = emptyList(),
     val context: List<Int>? = null
 )
+
+    private fun formatDownloadProgress(current: Long, total: Long): String {
+        if (total <= 0) return formatBytes(current)
+        
+        val units = arrayOf("B", "KB", "MB", "GB", "TB")
+        val digitGroups = (kotlin.math.log10(total.toDouble()) / kotlin.math.log10(1024.0)).toInt()
+        val unit = if (digitGroups in units.indices) units[digitGroups] else "B"
+
+        val divisor = 1024.0.pow(digitGroups.toDouble())
+        
+        val currentVal = current / divisor
+        val totalVal = total / divisor
+        
+        return "${formatDecimal(currentVal)} / ${formatDecimal(totalVal)} $unit"
+    }
+
+    private fun formatBytes(bytes: Long): String {
+        if (bytes <= 0) return "0 B"
+        val units = arrayOf("B", "KB", "MB", "GB", "TB")
+        val digitGroups = (kotlin.math.log10(bytes.toDouble()) / kotlin.math.log10(1024.0)).toInt()
+        return try {
+            val value = bytes / 1024.0.pow(digitGroups.toDouble())
+            "${formatDecimal(value)} ${units[digitGroups]}"
+        } catch (e: Exception) {
+            "$bytes B"
+        }
+    }
+
+    private fun formatDecimal(value: Double): String {
+        val str = value.toString()
+        val dotIndex = str.indexOf('.')
+        return if (dotIndex >= 0 && dotIndex + 3 < str.length) {
+            str.substring(0, dotIndex + 3)
+        } else {
+            str
+        }
+    }
+

@@ -21,7 +21,7 @@ actual class VectorDatabase actual constructor(private val storagePath: String) 
         queryEmbedding: List<Double>,
         limit: Int,
     ): List<VectorDocument> {
-        if (documents.isEmpty()) return emptyList()
+        if (documents.isEmpty() || queryEmbedding.isEmpty()) return emptyList()
 
         return documents.map { doc ->
             val score = cosineSimilarity(queryEmbedding, doc.embedding)

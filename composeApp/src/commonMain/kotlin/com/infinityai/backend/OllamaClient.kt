@@ -4,6 +4,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.client.plugins.timeout
 import io.ktor.client.request.get
 import io.ktor.client.request.post
 import io.ktor.client.request.preparePost
@@ -33,13 +34,26 @@ class OllamaClient {
                 )
             }
             install(HttpTimeout) {
-                requestTimeoutMillis = 600000
-                connectTimeoutMillis = 5000
-                socketTimeoutMillis = 600000
+                requestTimeoutMillis = HttpTimeout.INFINITE_TIMEOUT_MS
+                connectTimeoutMillis = 30000 // 30s connect timeout
+                socketTimeoutMillis = HttpTimeout.INFINITE_TIMEOUT_MS
             }
         }
 
     private val baseUrl = "http://localhost:11434"
+
+    suspend fun checkHealth(): Boolean {
+        return try {
+            println("OllamaClient: Checking Ollama health...")
+            System.out.flush()
+            val response = client.get("$baseUrl/api/tags")
+            response.status.value == 200 && !response.toString().contains("error")
+        } catch (e: Exception) {
+            println("OllamaClient: Health check failed: ${e.message}")
+            System.out.flush()
+            false
+        }
+    }
 
     suspend fun getTags(): List<String> {
         return try {
@@ -47,6 +61,7 @@ class OllamaClient {
             response.models.map { it.name }
         } catch (e: Exception) {
             println("OllamaClient: Error getting tags: ${e.message}")
+            System.out.flush()
             e.printStackTrace()
             emptyList()
         }
@@ -90,7 +105,7 @@ class OllamaClient {
                                 emit(PullProgress.Completed)
                             } else if (status.total != null && status.completed != null && status.total > 0) {
                                 val percent = status.completed.toDouble() / status.total.toDouble()
-                                emit(PullProgress.Downloading(percent, status.status))
+                                emit(PullProgress.Downloading(percent, status.status, status.completed, status.total))
                             } else {
                                 emit(PullProgress.Status(status.status))
                             }
@@ -105,6 +120,70 @@ class OllamaClient {
             }
         }
 
+    suspend fun warmupModel(model: String): Boolean {
+        return try {
+            println("OllamaClient: Warming up model $model with extended timeout...")
+            System.out.flush()
+
+            // Ensure model is present locally. If not, pull it first (may take long).
+            val tags = try {
+                getTags()
+            } catch (e: Exception) {
+                println("OllamaClient: Failed to list tags before warmup: ${e.message}")
+                emptyList<String>()
+            }
+
+            val modelBase = model.split(":").firstOrNull() ?: model
+            val modelPresent = tags.any { it.equals(model, ignoreCase = true) || it.contains(modelBase, ignoreCase = true) }
+
+            if (!modelPresent) {
+                println("OllamaClient: Model $model not found locally. Pulling model before warmup...")
+                System.out.flush()
+                val pulled = try {
+                    pullModel(model)
+                } catch (e: Exception) {
+                    println("OllamaClient: Model pull failed: ${e.message}")
+                    System.out.flush()
+                    false
+                }
+
+                if (!pulled) {
+                    println("OllamaClient: Model pull did not succeed. Warmup aborted.")
+                    System.out.flush()
+                    return false
+                }
+            }
+
+            // After ensuring model files exist, attempt a generate to load into memory
+            kotlinx.coroutines.withTimeoutOrNull(240000L) { // 240s (4 minutes) total timeout for warmup
+                val response: GenerateResponse = client.post("$baseUrl/api/generate") {
+                    contentType(ContentType.Application.Json)
+                    timeout {
+                        socketTimeoutMillis = 240000 // 240s socket timeout for warmup
+                        connectTimeoutMillis = 15000  // 15s connect
+                    }
+                    setBody(GenerateRequest(
+                        model = model,
+                        prompt = ".",
+                        stream = false
+                    ))
+                }.body()
+                println("OllamaClient: Model $model is now loaded in memory (warmup succeeded)")
+                System.out.flush()
+                true
+            } ?: run {
+                println("OllamaClient: Model warmup timed out after 240s - model may still be loading in background")
+                System.out.flush()
+                false
+            }
+        } catch (e: Exception) {
+            println("OllamaClient: Model warmup failed: ${e.message}")
+            System.out.flush()
+            e.printStackTrace()
+            false
+        }
+    }
+
     fun generateStream(
         model: String,
         prompt: String,
@@ -113,54 +192,125 @@ class OllamaClient {
         options: Map<String, kotlinx.serialization.json.JsonElement>? = null,
     ): Flow<GenerateResponse> =
         flow {
-            try {
-                client.preparePost("$baseUrl/api/generate") {
-                    contentType(ContentType.Application.Json)
-                    setBody(GenerateRequest(model = model, prompt = prompt, stream = true, think = think, context = context, options = options))
-                }.execute { response ->
-                    if (response.status.value != 200) {
-                        println("OllamaClient: HTTP Error ${response.status.value}")
-                        emit(GenerateResponse(response = "Error: HTTP ${response.status.value}"))
-                        return@execute
-                    }
-
-                    val channel = response.bodyAsChannel()
-                    while (!channel.isClosedForRead) {
-                        val line = channel.readUTF8Line() ?: break
-                        if (line.isBlank()) continue
+            println("OllamaClient: Starting generateStream flow...")
+            System.out.flush()
+            var retries = 0
+            var lastError: Exception? = null
+            
+            while (retries < 3) {
+                var responseReceived = false
+                try {
+                    val attemptNum = retries + 1
+                    val timeoutMs = if (retries == 0) 30000L else 60000L // 30s first, 60s for retries
+                    
+                    println("OllamaClient: Preparing POST request to $baseUrl/api/generate (Attempt $attemptNum/3)")
+                    System.out.flush()
+                    
+                    try {
+                        println("OllamaClient: Executing POST request (timeout: ${timeoutMs/1000}s)...")
+                        System.out.flush()
                         
-                        // Debug log for Qwen issue
-                        println("DEBUG: Raw Line: $line") 
-
-                        try {
-                            val json =
-                                Json {
-                                    ignoreUnknownKeys = true
-                                    isLenient = true
+                        kotlinx.coroutines.withTimeoutOrNull(timeoutMs) {
+                            val request = client.preparePost("$baseUrl/api/generate") {
+                                contentType(ContentType.Application.Json)
+                                setBody(GenerateRequest(model = model, prompt = prompt, stream = true, think = think, context = context, options = options))
+                            }
+                            
+                            request.execute { response ->
+                                responseReceived = true
+                                println("OllamaClient: Got HTTP response. Status: ${response.status}")
+                                System.out.flush()
+                                
+                                if (response.status.value != 200) {
+                                    println("OllamaClient: HTTP Error ${response.status.value}")
+                                    System.out.flush()
+                                    emit(GenerateResponse(response = "Error: HTTP ${response.status.value}"))
+                                    return@execute
                                 }
-                            val res = json.decodeFromString<GenerateResponse>(line)
-                            emit(res)
-                        } catch (e: Exception) {
-                            println("OllamaClient Stream Parse Error: ${e.message} | Line: $line")
+
+                                println("OllamaClient: Reading response stream...")
+                                System.out.flush()
+                                val channel = response.bodyAsChannel()
+                                var lineReadAttempts = 0
+                                var lastReadTime = System.currentTimeMillis()
+                                
+                                while (!channel.isClosedForRead && lineReadAttempts < 1000) {
+                                    try {
+                                        val line = channel.readUTF8Line() ?: break
+                                        lastReadTime = System.currentTimeMillis()
+                                        
+                                        if (line.isBlank()) continue
+                                        lineReadAttempts++
+
+                                        try {
+                                            val json = Json {
+                                                ignoreUnknownKeys = true
+                                                isLenient = true
+                                            }
+                                            val res = json.decodeFromString<GenerateResponse>(line)
+                                            emit(res)
+                                        } catch (e: Exception) {
+                                            println("OllamaClient Stream Parse Error: ${e.message} | Line: $line")
+                                            System.out.flush()
+                                        }
+                                    } catch (e: Exception) {
+                                        println("OllamaClient: Error reading stream line: ${e.message}")
+                                        System.out.flush()
+                                        break
+                                    }
+                                }
+                                println("OllamaClient: Stream channel closed. Read $lineReadAttempts lines.")
+                                System.out.flush()
+                            }
                         }
+                        
+                        if (!responseReceived) {
+                            throw Exception("POST request timed out after ${timeoutMs/1000} seconds - Ollama did not respond")
+                        }
+                        
+                        println("OllamaClient: Flow completed successfully")
+                        System.out.flush()
+                        return@flow
+                        
+                    } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+                        lastError = Exception("Request execution timed out after ${timeoutMs/1000}s")
+                        println("OllamaClient: Execution timeout (Attempt $attemptNum) - ${lastError.message}")
+                        System.out.flush()
+                    }
+                    
+                } catch (e: Exception) {
+                    lastError = e
+                    println("OllamaClient: Exception in generateStream (Attempt ${retries + 1}/3): ${e.message}")
+                    System.out.flush()
+                    e.printStackTrace()
+                    
+                    if (retries < 2) {
+                        val delayMs = (1000L * (retries + 1))
+                        println("OllamaClient: Retrying in ${delayMs}ms...")
+                        System.out.flush()
+                        kotlinx.coroutines.delay(delayMs)
                     }
                 }
-            } catch (e: Exception) {
-                emit(GenerateResponse(response = "Error: ${e.message}"))
+                retries++
             }
+            
+            // All retries exhausted
+            val errorMsg = "Failed to connect to Ollama after 3 attempts: ${lastError?.message ?: "Unknown error"}"
+            println("OllamaClient: $errorMsg")
+            System.out.flush()
+            emit(GenerateResponse(response = "Error: $errorMsg"))
         }
 
     suspend fun generate(
         model: String,
         prompt: String,
-        context: List<Int>? = null,
         options: Map<String, kotlinx.serialization.json.JsonElement>? = null,
     ): String {
         return try {
             val response: GenerateResponse =
                 client.post("$baseUrl/api/generate") {
                     contentType(ContentType.Application.Json)
-                    setBody(GenerateRequest(model = model, prompt = prompt, stream = false, context = context, options = options))
+                    setBody(GenerateRequest(model = model, prompt = prompt, stream = false, options = options))
                 }.body()
             response.response ?: ""
         } catch (e: Exception) {
@@ -168,30 +318,37 @@ class OllamaClient {
         }
     }
 
-    suspend fun generateEmbeddings(
-        model: String,
-        prompt: String,
-    ): List<Double> {
-        return try {
-            val response =
-                client.post("$baseUrl/api/embeddings") {
+    suspend fun generateEmbeddings(model: String, prompt: String, maxRetries: Int = 3): List<Double> {
+        var lastException: Exception? = null
+        
+        repeat(maxRetries) { attempt ->
+            try {
+                val response = client.post("$baseUrl/api/embeddings") {
                     contentType(ContentType.Application.Json)
                     setBody(EmbeddingRequest(model = model, prompt = prompt))
                 }
-            val responseBody = response.bodyAsText()
-            println("DEBUG: Raw Embedding Response for $model: $responseBody")
-
-            val json =
-                Json {
+                val responseBody = response.bodyAsText()
+                val json = Json {
                     ignoreUnknownKeys = true
                     isLenient = true
                 }
-            val embeddingResponse = json.decodeFromString<EmbeddingResponse>(responseBody)
-            embeddingResponse.embedding ?: emptyList() // Handle nullable
-        } catch (e: Exception) {
-            println("OllamaClient: Error generating embeddings for model $model: ${e.message}")
-            // e.printStackTrace()
-            emptyList()
+                val embeddingResponse = json.decodeFromString<EmbeddingResponse>(responseBody)
+                println("OllamaClient: Successfully generated embeddings (${embeddingResponse.embedding?.size ?: 0} dimensions)")
+                System.out.flush()
+                return embeddingResponse.embedding ?: emptyList()
+            } catch (e: Exception) {
+                lastException = e
+                println("OllamaClient: Error generating embeddings for model $model (Attempt ${attempt + 1}/$maxRetries): ${e.message}")
+                System.out.flush()
+                if (attempt < maxRetries - 1) {
+                    val delayMs = (2000L * (attempt + 1)) // Start at 2s, then 4s, 6s, 8s, 10s
+                    println("OllamaClient: Retrying in ${delayMs}ms...")
+                    System.out.flush()
+                    kotlinx.coroutines.delay(delayMs)
+                }
+            }
         }
+        
+        throw lastException ?: Exception("Failed to generate embeddings after $maxRetries attempts")
     }
 }
