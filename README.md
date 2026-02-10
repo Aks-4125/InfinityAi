@@ -1,6 +1,6 @@
 # InfinityAi
 
-**InfinityAi** is an offline AI Code Assistant built with Kotlin Multiplatform (KMP) over JetBrains Compose. It allows you to run a powerful AI assistant directly on your desktop (Windows/macOS) and Android device, ensuring data privacy and offline capability.
+**InfinityAi** is an offline AI Code Assistant built with Kotlin Multiplatform (KMP) over JetBrains Compose. It allows you to run a powerful AI assistant directly on your desktop (Windows/macOS) and Android device, ensuring data privacy and offline capability. It is now powered by **Qwen 2.5 Coder** for exceptional coding performance.
 
 ## Requirements
 

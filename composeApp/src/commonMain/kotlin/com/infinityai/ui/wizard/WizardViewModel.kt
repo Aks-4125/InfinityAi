@@ -762,10 +762,9 @@ class WizardViewModel {
             val id = path.hashCode().absoluteValue.toString() // Stable-ish ID
             val existing = workspaceRepository.getWorkspaceById(id)
 
-            // Setup DB Path
-            val appDir = com.infinityai.platform.PlatformStorage.getAppDataDir()
-            val dbName = "db_$id.json"
-            val dbPath = if (appDir.endsWith("/") || appDir.endsWith("\\")) "${appDir}$dbName" else "$appDir/$dbName"
+            // Setup DB Path - Local .ai folder
+            val root = if (path.endsWith("/") || path.endsWith("\\")) path.dropLast(1) else path
+            val dbPath = "$root/.ai/vectors.json"
 
             // Initialize Backend for this project
             val newVectorDb = com.infinityai.backend.indexing.VectorDatabase(dbPath)
@@ -857,10 +856,14 @@ class WizardViewModel {
             val id = path.hashCode().absoluteValue.toString() // Stable-ish ID
             val fileName = path.replace("\\", "/").split("/").last()
 
-            // Setup DB Path
-            val appDir = com.infinityai.platform.PlatformStorage.getAppDataDir()
-            val dbName = "db_file_$id.json"
-            val dbPath = if (appDir.endsWith("/") || appDir.endsWith("\\")) "${appDir}$dbName" else "$appDir/$dbName"
+            // Setup DB Path - Local .ai folder in parent dir
+            val parentDir = if (path.contains("/") || path.contains("\\")) {
+                 val p = path.replace("\\", "/")
+                 p.substring(0, p.lastIndexOf("/"))
+            } else {
+                 "."
+            }
+            val dbPath = "$parentDir/.ai/vectors_${fileName}.json"
 
             // Initialize Backend for this file
             val newVectorDb = com.infinityai.backend.indexing.VectorDatabase(dbPath)

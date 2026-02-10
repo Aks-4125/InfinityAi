@@ -59,6 +59,7 @@ actual class VectorDatabase actual constructor(private val storagePath: String) 
     actual fun save() {
         try {
             val file = File(storagePath)
+            file.parentFile?.mkdirs()
             val data = json.encodeToString(documents)
             file.writeText(data)
         } catch (e: Exception) {

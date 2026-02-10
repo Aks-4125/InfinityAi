@@ -17,11 +17,12 @@ InfinityAI is a local, privacy-focused AI coding assistant built with Kotlin Mul
 
 - **Language:** Kotlin (1.9.+)
 - **Framework:** Kotlin Multiplatform (KMP)
-- **UI:** Compose Multiplatform (Desktop + Android)
+- **UI:** Compose Multiplatform (Desktop + Android) - *Now featuring a custom Glassmorphism Design System.*
 - **AI Engine:** Ollama (Local LLM server)
 - **Models:**
-    - **Chat:** `deepseek-r1:14b` (Configurable)
-    - **Embeddings:** `nomic-embed-text`
+    - **Default Chat:** `qwen2.5-coder:7b` (High performance, low latency).
+    - **Optional Chat:** `deepseek-r1`, `qwen2.5-coder:14b`.
+    - **Embeddings:** `qwen3-embedding:0.6b`
 - **Networking:** Ktor Client
   - **Serialization:** Kotlinx Serialization
 - **Indexing:** In-memory Vector Store (Custom `VectorDatabase`) backed by JSON.
@@ -35,6 +36,7 @@ The application follows a Unidirectional Data Flow (UDF) pattern, primarily driv
 #### `WizardViewModel` (Shared)
 The central nervous system of the application.
 - **State Management:** Manages UI state (`currentStep`, `tabs`, `fileTree`, `isAnswerLoading`) using `StateFlow`.
+- **Navigation:** Implements a step-based navigation stack (`nextStep`, `previousStep`) allowing backward navigation through the wizard.
 - **Orchestration:** Coordinates indexing, searching, and AI generation.
 - **LLM Interaction:** Constructs prompts and calls `OllamaClient`.
 - **Workspace Management:** Handles project selection, single file mode, and history clearing.
@@ -54,7 +56,7 @@ A custom, lightweight vector store implementation designed for local use without
     - `id`: Unique identifier.
     - `filePath`: Absolute path to the source file.
     - `content`: The actual code chunk text.
-    - `embedding`: A high-dimensional vector (e.g., 768 dimensions) representing the semantic meaning of the content.
+    - `embedding`: A high-dimensional vector (1024 dimensions for Qwen) representing the semantic meaning of the content.
 - **Search Mechanism (Cosine Similarity):**
     - When a query is made, its embedding is calculated.
     - The database iterates through all stored documents.
@@ -73,7 +75,7 @@ Orchestrates the codebase ingestion process.
     1.  Walks the file system using `FileWalker`.
     2.  Reads file content.
     3.  Chunks text using `TextChunker`.
-    4.  Generates embeddings via `OllamaClient`.
+    4.  Generates embeddings via `OllamaClient` (`qwen3-embedding`).
     5.  Stores in `VectorDatabase`.
 - **Feedback:** Emits `IndexingStatus` (Progress/Completed/Error).
 
@@ -92,7 +94,7 @@ The RAG process bridges the gap between the static codebase and the LLM's genera
 ![RAG Diagram](files/rag.jpg)
 
 1.  **User Input:** The user types a question (e.g., "How does the file watcher work?") in the `ChatScreen`.
-2.  **Query Embedding:** `WizardViewModel` sends this text to `OllamaClient`, which uses the `nomic-embed-text` model to convert the question into a vector (a list of numbers).
+2.  **Query Embedding:** `WizardViewModel` sends this text to `OllamaClient`, which uses the `qwen3-embedding:0.6b` model to convert the question into a 1024-dimensional vector.
 3.  **Vector Search:**
     - This vector is passed to the `VectorDatabase`.
     - The database compares this vector against all stored code chunk vectors using **Cosine Similarity**.
@@ -103,7 +105,7 @@ The RAG process bridges the gap between the static codebase and the LLM's genera
         - **Retrieved Context:** The code content from the search results, wrapped in XML-like tags (`<context_file path="...">...`).
         - **Chat History:** Previous interaction for continuity.
         - **User Query:** The actual question.
-5.  **LLM Inference:** This massive, context-enriched prompt is sent to the Chat Model (`deepseek-r1:14b`) via `OllamaClient.generate()`.
+5.  **LLM Inference:** This massive, context-enriched prompt is sent to the Chat Model (`qwen2.5-coder`) via `OllamaClient.generate()`.
 6.  **Response:** The LLM uses the provided context to answer accurate and specific questions about the code, minimizing hallucinations.
 7.  **Display:** The streamed or final response is shown to the user.
 
@@ -115,8 +117,10 @@ The RAG process bridges the gap between the static codebase and the LLM's genera
 ## 5. UI Structure
 
 - **`App.kt`:** Root entry point.
-- **`WizardScreen`:** Main container switching between `Welcome`, `OllamaSetup`, `ProjectSelection`, and `Chat`.
-- **`ProjectSelectionScreen`:** Handles path selection (Project vs File).
+- **`WizardScreen`:** Main container switching between steps.
+- **`WizardStepLayout`:** A reusable, modular wrapper component for all wizard screens, handling common layout and navigation buttons (Back/Next).
+- **`ProjectSelectionScreen`:** Uses a vertical layout with inputs at the top and a "Glass" styled Recent Projects list below.
+- **`GlassPrimitives`:** A set of custom UI components (`GlassCard`, `GlassButton`, `GlassTextField`, `GlassSurface`) providing the application's distinct visual identity.
 - **`ChatScreen`:** Complex UI with split logic:
     - **Sidebar:** File Explorer, Search, Debug Logs.
     - **Main:** Tabbed interface for multiple chats or file viewers.
