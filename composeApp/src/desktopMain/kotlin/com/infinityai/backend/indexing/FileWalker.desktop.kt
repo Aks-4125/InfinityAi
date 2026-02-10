@@ -3,6 +3,7 @@ package com.infinityai.backend.indexing
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import com.infinityai.common.AppConstants
 
 actual class FileWalker {
     actual suspend fun walk(rootPath: String): List<CodeFile> =
@@ -29,11 +30,10 @@ actual class FileWalker {
                 return@withContext emptyList()
             }
 
-            val allowedExtensions = setOf(
-                "kt", "java", "swift", "m", "h", "kts", "gradle", "storyboard",
-                "yaml", "yml", "md", "txt", "properties", "toml", "bat", "sh"
-            )
-            //"xml", "json", "yml", "yaml", "properties", "toml", "bat", "sh"
+
+
+            val allowedExtensions = AppConstants.INDEXABLE_EXTENSIONS
+            // Explicitly excluded: xml, json, yml, yaml, properties, toml, bat, sh, gradle, kts (scripts), md, txt
             val ignoredDirs = setOf("build", ".gradle", "Pods", "DerivedData", "node_modules", ".git", ".idea")
 
             val result = mutableListOf<CodeFile>()

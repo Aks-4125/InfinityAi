@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -76,10 +77,12 @@ import com.infinityai.ui.component.GlassButton
 import com.infinityai.ui.component.GlassChatBubble
 import com.infinityai.ui.component.GlassSurface
 import com.infinityai.ui.component.GlassTextField
+import com.infinityai.ui.component.GlassDropdown
 import androidx.compose.material3.MaterialTheme
 import com.infinityai.ui.theme.GlassTypography
 import com.infinityai.ui.util.MarkdownDisplay
 import com.infinityai.ui.util.MarkdownParser
+import com.infinityai.common.AppStrings
 import infinityai.composeapp.generated.resources.Res
 import io.github.alexzhirkevich.compottie.LottieAnimation
 import io.github.alexzhirkevich.compottie.LottieCompositionSpec
@@ -139,7 +142,8 @@ fun ChatScreen(viewModel: WizardViewModel) {
         selectedModel = selectedModel,
         contextSize = contextSize,
         onModelChange = { viewModel.setChatModel(it) },
-        onContextSizeChange = { viewModel.setContextWindowSize(it) }
+        onContextSizeChange = { viewModel.setContextWindowSize(it) },
+        onStopGeneration = { viewModel.stopGeneration() }
     )
 }
 
@@ -172,6 +176,7 @@ fun ChatScreenContent(
     contextSize: Int,
     onModelChange: (String) -> Unit,
     onContextSizeChange: (Int) -> Unit,
+    onStopGeneration: () -> Unit,
 ) {
     val activeTab = tabs.find { it.id == activeTabId }
     var showSettings by remember { mutableStateOf(false) }
@@ -184,49 +189,37 @@ fun ChatScreenContent(
             ) {
                 Column(modifier = Modifier.padding(24.dp)) {
                     Text(
-                        "AI Settings",
+                        AppStrings.Title.AI_SETTINGS,
                         style = GlassTypography.headlineSmall,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Spacer(Modifier.height(24.dp))
                     
-                    Text("Chat Model", style = GlassTypography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(AppStrings.Label.CHAT_MODEL, style = GlassTypography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(8.dp))
-                    availableModels.forEach { model ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onModelChange(model) }
-                                .padding(vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            androidx.compose.material3.RadioButton(
-                                selected = (model == selectedModel),
-                                onClick = { onModelChange(model) },
-                                colors = androidx.compose.material3.RadioButtonDefaults.colors(
-                                    selectedColor = com.infinityai.ui.theme.GlassAccent,
-                                    unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(model, color = MaterialTheme.colorScheme.onSurface)
-                        }
-                    }
+                    GlassDropdown(
+                        options = availableModels,
+                        selectedOption = selectedModel,
+                        onOptionSelected = onModelChange,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                     
                     Spacer(Modifier.height(24.dp))
                     
-                    Text("Context Window: $contextSize tokens", style = GlassTypography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("Warning: Larger context requires more RAM/VRAM.", style = GlassTypography.bodySmall, color = MaterialTheme.colorScheme.error.copy(alpha=0.8f))
+                    Spacer(Modifier.height(24.dp))
+                    
+                    Text(AppStrings.Label.contextWindow(contextSize), style = GlassTypography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(AppStrings.Label.CONTEXT_WARNING, style = GlassTypography.bodySmall, color = MaterialTheme.colorScheme.error.copy(alpha=0.8f))
                     Spacer(Modifier.height(8.dp))
                     
                     Slider(
                         value = contextSize.toFloat(),
                         onValueChange = { onContextSizeChange(it.toInt()) },
-                        valueRange = 2048f..16384f,
-                        steps = 7, // 2k, 4k, 6k, 8k, 10k, 12k, 14k, 16k approx
+                        valueRange = 2048f..65536f,
+                        steps = 30, // 2k increments up to 64k
                         colors = SliderDefaults.colors(
-                            thumbColor = com.infinityai.ui.theme.GlassAccent,
-                            activeTrackColor = com.infinityai.ui.theme.GlassAccent,
+                            thumbColor = MaterialTheme.colorScheme.primary,
+                            activeTrackColor = MaterialTheme.colorScheme.primary,
                             inactiveTrackColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.2f)
                         )
                     )
@@ -235,10 +228,10 @@ fun ChatScreenContent(
                     
                     Button(
                         onClick = { showSettings = false },
-                        colors = ButtonDefaults.buttonColors(containerColor = com.infinityai.ui.theme.GlassAccent),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                         modifier = Modifier.align(Alignment.End)
                     ) {
-                        Text("Done")
+                        Text(AppStrings.Action.DONE)
                     }
                 }
             }
@@ -277,7 +270,7 @@ fun ChatScreenContent(
                             Icon(
                                 imageVector = if (sidebarMode == SidebarMode.Files) androidx.compose.material.icons.Icons.Default.List else androidx.compose.material.icons.Icons.Default.Description,
                                 contentDescription = "Toggle View",
-                                tint = com.infinityai.ui.theme.GlassAccent,
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -286,7 +279,7 @@ fun ChatScreenContent(
 
                     // Title
                     Text(
-                        text = if (sidebarMode == SidebarMode.Files) "Explorer" else "History",
+                        text = if (sidebarMode == SidebarMode.Files) AppStrings.Label.EXPLORER else AppStrings.Label.HISTORY,
                         style = GlassTypography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.weight(1f),
@@ -299,7 +292,7 @@ fun ChatScreenContent(
                             Icon(
                                 imageVector = Icons.Default.Refresh,
                                 contentDescription = "Refresh Context",
-                                tint = com.infinityai.ui.theme.GlassAccent,
+                                tint = MaterialTheme.colorScheme.primary,
                             )
                         }
                     } else {
@@ -307,7 +300,7 @@ fun ChatScreenContent(
                               Icon(
                                  imageVector = Icons.Default.Add,
                                  contentDescription = "New Chat",
-                                 tint = com.infinityai.ui.theme.GlassAccent,
+                                 tint = MaterialTheme.colorScheme.primary,
                              )
                          }
                     }
@@ -317,7 +310,7 @@ fun ChatScreenContent(
                             Icon(
                                 imageVector = Icons.Default.Delete,
                                 contentDescription = "Reset Project",
-                                tint = com.infinityai.ui.theme.GlassStateError,
+                                tint = MaterialTheme.colorScheme.error,
                             )
                         }
                     }
@@ -331,10 +324,8 @@ fun ChatScreenContent(
                     }
                 }
                 
-                // (Logic continues to next section, removed duplicate block)
-
                 Text(
-                    text = if (sidebarMode == SidebarMode.Files) "Indexed Chunks: $docCount" else "${tabs.size} Active Chats",
+                    text = if (sidebarMode == SidebarMode.Files) AppStrings.Label.indexedChunks(docCount) else AppStrings.Label.activeChats(tabs.size),
                     style = GlassTypography.labelSmall, // caption -> labelSmall/bodySmall
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -349,7 +340,7 @@ fun ChatScreenContent(
                     GlassTextField(
                         value = searchQuery,
                         onValueChange = onSearchQueryChange,
-                        placeholder = "Search files...",
+                        placeholder = AppStrings.Label.SEARCH_PLACEHOLDER,
                         modifier = Modifier.fillMaxWidth().height(50.dp),
                     )
 
@@ -414,12 +405,12 @@ fun ChatScreenContent(
                                 Icon(
                                     imageVector = if (tab.filePath != null) Icons.Default.Description else androidx.compose.material.icons.Icons.Default.List,
                                     contentDescription = null,
-                                    tint = if (isActive) com.infinityai.ui.theme.GlassAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    tint = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(Modifier.width(8.dp))
                                 Text(
-                                    text = tab.title.ifBlank { "New Chat" },
+                                    text = tab.title.ifBlank { AppStrings.Label.NEW_CHAT },
                                     style = GlassTypography.bodyMedium,
                                     color = if (isActive) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -446,7 +437,7 @@ fun ChatScreenContent(
                     Spacer(Modifier.height(8.dp))
 
                     // Debug Logs
-                    Text("Console", style = GlassTypography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) // button -> labelLarge
+                    Text(AppStrings.Label.CONSOLE, style = GlassTypography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) // button -> labelLarge
                     LazyColumn(modifier = Modifier.height(150.dp).fillMaxWidth()) {
                         items(debugLogs.takeLast(20).reversed()) { log ->
                             Text(
@@ -475,7 +466,7 @@ fun ChatScreenContent(
                         if (index < tabPositions.size) {
                             TabRowDefaults.SecondaryIndicator( // Indicator -> SecondaryIndicator in M3
                                 Modifier.tabIndicatorOffset(tabPositions[index]),
-                                color = com.infinityai.ui.theme.GlassAccent,
+                                color = MaterialTheme.colorScheme.primary,
                             )
                         }
                     },
@@ -540,7 +531,7 @@ fun ChatScreenContent(
                                     }
                                 }
                             } else {
-                                Text("Loading...", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(AppStrings.Message.LOADING, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
@@ -635,7 +626,7 @@ fun ChatScreenContent(
                         GlassTextField(
                             value = query,
                             onValueChange = onQueryChange,
-                            placeholder = "Ask about your code...",
+                            placeholder = AppStrings.Label.ASK_PLACEHOLDER,
                             singleLine = false,
                             modifier =
                                 Modifier.weight(1f)
@@ -662,15 +653,17 @@ fun ChatScreenContent(
 
                         GlassButton(
                             onClick = {
-                                if (query.isNotBlank()) {
+                                if (isAnswerLoading) {
+                                    onStopGeneration()
+                                } else if (query.isNotBlank()) {
                                     onSubmitQuery(query)
                                 }
                             },
-                            enabled = !isAnswerLoading && query.isNotBlank(),
+                            enabled = isAnswerLoading || query.isNotBlank(),
                         ) {
                             Icon(
-                                imageVector = Icons.AutoMirrored.Filled.Send,
-                                contentDescription = "Send",
+                                imageVector = if (isAnswerLoading) Icons.Default.Stop else Icons.AutoMirrored.Filled.Send,
+                                contentDescription = if (isAnswerLoading) "Stop" else "Send",
                                 tint = MaterialTheme.colorScheme.onSurface,
                             )
                         }
@@ -711,7 +704,8 @@ fun ChatScreenPreview() {
         selectedModel = "deepseek-r1:14b",
         contextSize = 2048,
         onModelChange = {},
-        onContextSizeChange = {}
+        onContextSizeChange = {},
+        onStopGeneration = {}
     )
 }
 

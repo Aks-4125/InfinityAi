@@ -11,6 +11,8 @@ data class VectorDocument(
 )
 
 expect class VectorDatabase(storagePath: String = "vectors.json") {
+    fun getDimension(): Int
+
     fun add(doc: VectorDocument)
 
     fun search(

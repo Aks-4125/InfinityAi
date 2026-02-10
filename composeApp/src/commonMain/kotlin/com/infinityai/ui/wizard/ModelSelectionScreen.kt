@@ -18,12 +18,16 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.RadioButtonChecked
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -43,8 +47,13 @@ import io.github.alexzhirkevich.compottie.rememberLottieComposition
 import io.github.alexzhirkevich.compottie.rememberLottiePainter
 import org.jetbrains.compose.resources.*
 import infinityai.composeapp.generated.resources.Res
+import com.infinityai.common.AppStrings
+import com.infinityai.ui.component.GlassRichDropdown
+import com.infinityai.ui.component.GlassTextField
+import com.infinityai.ui.component.WizardStepLayout
 
-@OptIn(ExperimentalResourceApi::class)
+                                                                                                                                                    @OptIn(ExperimentalResourceApi::class)
+
 @Composable
 fun ModelSelectionScreen(viewModel: WizardViewModel) {
     val availableModels = viewModel.availableModels
@@ -53,124 +62,144 @@ fun ModelSelectionScreen(viewModel: WizardViewModel) {
     val downloadProgress by viewModel.downloadProgress.collectAsState()
     val downloadMessage by viewModel.downloadMessage.collectAsState()
 
-    Column(
-        modifier = Modifier.fillMaxSize().padding(32.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
+    WizardStepLayout(
+        title = AppStrings.Title.MODEL_SELECTION,
+        subtitle = AppStrings.Subtitle.MODEL_SELECTION_DESC,
+        onBack = { viewModel.previousStep() },
+        onNext = { viewModel.nextStep() },
+        nextEnabled = ollamaStatus is OllamaStatus.Running,
+        nextLabel = AppStrings.Action.PROCEED_PROJECT_SELECTION
     ) {
-        Text(
-            "Select Local AI Model",
-            style = GlassTypography.headlineMedium,
-            color = MaterialTheme.colorScheme.onSurface
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "Choose a model to run fully offline on your machine.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-        )
-
-        Spacer(Modifier.height(32.dp))
-
-        // Model List
         Column(
-            modifier = Modifier.width(600.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            availableModels.forEach { model ->
-                ModelOptionCard(
-                    model = model,
-                    isSelected = model.id == selectedModelId,
-                    onSelect = { viewModel.setChatModel(model.id) },
-                    enabled = ollamaStatus !is OllamaStatus.DownloadingModel && ollamaStatus !is OllamaStatus.Installing
-                )
-            }
-        }
+            // Model Selection Dropdown
+            val selectedModel = availableModels.find { it.id == selectedModelId } ?: availableModels.firstOption()
 
-        Spacer(Modifier.height(32.dp))
-
-        // Action Area
-        when (ollamaStatus) {
-            is OllamaStatus.DownloadingModel -> {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Downloading models... Please wait.", color = MaterialTheme.colorScheme.onSurface)
-                    Spacer(Modifier.height(16.dp))
-                    
-                    var jsonString by remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
-                    
-                    androidx.compose.runtime.LaunchedEffect(Unit) {
-                        try {
-                            // Using string path API
-                            val bytes = Res.readBytes("files/progress.json")
-                            jsonString = bytes.decodeToString()
-                        } catch (e: Exception) {
-                            e.printStackTrace()
-                        }
-                    }
-
-                    if (jsonString != null) {
-                        val composition by rememberLottieComposition(
-                            LottieCompositionSpec.JsonString(jsonString!!)
+            GlassRichDropdown(
+                items = availableModels,
+                selectedItem = selectedModel,
+                onItemSelected = { viewModel.setChatModel(it.id) },
+                trigger = { selected, isExpanded ->
+                     Box {
+                         ModelOptionCard(
+                            model = selected,
+                            isSelected = false, 
+                            onSelect = {}, 
+                            enabled = true,
+                            interactive = false
                         )
-
-                        Image(
-                            painter = rememberLottiePainter(
-                                composition = composition,
-                                progress = downloadProgress.toFloat(), 
-                            ),
-                            contentDescription = "Download Progress",
-                            modifier = Modifier.size(200.dp)
+                        
+                        Icon(
+                            imageVector = if (isExpanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 16.dp, end = 16.dp) 
                         )
-                    } else {
-                         CircularProgressIndicator()
-                    }
-
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        downloadMessage,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface 
+                     }
+                 },
+                itemContent = { item, isSelected ->
+                     ModelOptionCard(
+                        model = item,
+                        isSelected = isSelected,
+                        onSelect = {}, // Click handled by DropdownMenuItem
+                        enabled = ollamaStatus !is OllamaStatus.DownloadingModel && ollamaStatus !is OllamaStatus.Installing,
+                        interactive = false // Disable internal click to let DropdownMenuItem handle it
                     )
+                },
+                modifier = Modifier.width(600.dp),
+                menuWidth = 600.dp
+            )
+
+            Spacer(Modifier.height(32.dp))
+
+            // Action Area
+            when (ollamaStatus) {
+                is OllamaStatus.DownloadingModel -> {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(AppStrings.Label.DOWNLOADING_MODELS, color = MaterialTheme.colorScheme.onSurface)
+                        Spacer(Modifier.height(16.dp))
+                        
+                        var jsonString by remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+                        
+                        androidx.compose.runtime.LaunchedEffect(Unit) {
+                            try {
+                                // Using string path API
+                                val bytes = Res.readBytes("files/progress.json")
+                                jsonString = bytes.decodeToString()
+                            } catch (e: Exception) {
+                                e.printStackTrace()
+                            }
+                        }
+
+                        if (jsonString != null) {
+                            val composition by rememberLottieComposition(
+                                LottieCompositionSpec.JsonString(jsonString!!)
+                            )
+
+                            Image(
+                                painter = rememberLottiePainter(
+                                    composition = composition,
+                                    progress = downloadProgress.toFloat(), 
+                                ),
+                                contentDescription = "Download Progress",
+                                modifier = Modifier.size(200.dp)
+                            )
+                        } else {
+                             CircularProgressIndicator()
+                        }
+
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            downloadMessage,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface 
+                        )
+                    }
                 }
-            }
-            is OllamaStatus.Running -> {
-                // Download Complete / Ready
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                is OllamaStatus.Running -> {
+                    // Download Complete / Ready
+                    // Content is cleaner now, Button is handled by WizardStepLayout
                     Text(
-                        "✅ Model Ready!",
+                        AppStrings.Label.MODEL_READY,
                         color = com.infinityai.ui.theme.GlassSuccess,
                         style = MaterialTheme.typography.titleMedium
                     )
-                    Spacer(Modifier.height(16.dp))
-                    GlassButton(onClick = { viewModel.nextStep() }) {
-                        Text("Proceed to Project Selection")
+                }
+                is OllamaStatus.ModelMissing, OllamaStatus.Checking, OllamaStatus.NotRunning, OllamaStatus.NotInstalled -> {
+                    // Ready to Download
+                    // We need a specific action button here for "Download" which is distinct from "Next"
+                    // Or we can override the "Next" behavior? 
+                    // Better to keep "Download" as a content action, and "Next" disabled until ready.
+                    GlassButton(
+                        onClick = { viewModel.downloadModel() },
+                        modifier = Modifier.width(250.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Download, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(AppStrings.Action.DOWNLOAD_AND_CONTINUE)
+                        }
                     }
                 }
+                else -> {}
             }
-            is OllamaStatus.ModelMissing, OllamaStatus.Checking, OllamaStatus.NotRunning, OllamaStatus.NotInstalled -> {
-                // Ready to Download
-                GlassButton(
-                    onClick = { viewModel.downloadModel() },
-                    modifier = Modifier.width(250.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Download, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Download & Continue")
-                    }
-                }
-            }
-            else -> {}
         }
     }
 }
+
+private fun <E> List<E>.firstOption(): E = this.first()
 
 @Composable
 fun ModelOptionCard(
     model: ModelOption,
     isSelected: Boolean,
     onSelect: () -> Unit,
-    enabled: Boolean
+    enabled: Boolean,
+    interactive: Boolean = true
 ) {
     val backgroundColor = if (isSelected) 
         MaterialTheme.colorScheme.primary.copy(alpha = 0.1f) 
@@ -187,7 +216,13 @@ fun ModelOptionCard(
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .background(backgroundColor)
-            .clickable(enabled = enabled, onClick = onSelect)
+            .let {
+                if (interactive) {
+                    it.clickable(enabled = enabled, onClick = onSelect)
+                } else {
+                    it
+                }
+            }
             .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -244,7 +279,7 @@ fun ModelOptionCard(
             Spacer(Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "License: ${model.licenseName}",
+                    AppStrings.Label.license(model.licenseName),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
                     modifier = Modifier

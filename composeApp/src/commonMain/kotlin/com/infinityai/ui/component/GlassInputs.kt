@@ -25,7 +25,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.MaterialTheme
-import com.infinityai.ui.theme.GlassAccent
 import com.infinityai.ui.theme.GlassTypography
 
 @Composable
@@ -38,6 +37,7 @@ fun GlassTextField(
     trailingIcon: @Composable (() -> Unit)? = null,
     singleLine: Boolean = true,
     maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
+    readOnly: Boolean = false,
 ) {
     val scrollState = androidx.compose.foundation.rememberScrollState()
 
@@ -69,9 +69,10 @@ fun GlassTextField(
                     value = value,
                     onValueChange = onValueChange,
                     textStyle = GlassTypography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
-                    cursorBrush = SolidColor(GlassAccent),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                     singleLine = singleLine,
                     maxLines = maxLines,
+                    readOnly = readOnly,
                     modifier = Modifier.fillMaxWidth().let {
                         if (!singleLine) it.verticalScroll(scrollState) else it
                     }
@@ -166,14 +167,14 @@ fun GlassButton(
             if (isHovered) {
                 Brush.horizontalGradient(
                     colors = listOf(
-                        GlassAccent.copy(alpha = 0.8f),
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
                         com.infinityai.ui.theme.GlassAccentSecondary.copy(alpha = 0.8f)
                     )
                 )
             } else {
                  Brush.horizontalGradient(
                     colors = listOf(
-                         GlassAccent.copy(alpha = 0.3f),
+                         MaterialTheme.colorScheme.primary.copy(alpha = 0.3f),
                          com.infinityai.ui.theme.GlassAccentSecondary.copy(alpha = 0.3f)
                     )
                 )

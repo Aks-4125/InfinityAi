@@ -17,7 +17,6 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.infinityai.ui.theme.GlassAccent
 import androidx.compose.material3.MaterialTheme
 import infinityai.composeapp.generated.resources.Res
 import infinityai.composeapp.generated.resources.icon_infinity

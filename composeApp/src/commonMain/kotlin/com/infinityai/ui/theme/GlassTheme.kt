@@ -41,6 +41,10 @@ private val DarkColorScheme =
         onSurface = GlassTextPrimaryDark,
         secondary = GlassAccentSecondary,
         onSurfaceVariant = GlassTextSecondaryDark, // Mapped for secondary text
+        tertiary = GlassSuccess,
+        onTertiary = Color.White,
+        error = GlassStateError,
+        onError = Color.White,
     )
 
 private val LightColorScheme =
@@ -53,6 +57,10 @@ private val LightColorScheme =
         onSurface = GlassTextPrimaryLight,
         secondary = GlassAccentSecondary,
         onSurfaceVariant = GlassTextSecondaryLight, // Mapped for secondary text
+        tertiary = GlassSuccess,
+        onTertiary = Color.White,
+        error = GlassStateError,
+        onError = Color.White,
     )
 
 // --- Typography ---

@@ -22,9 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.infinityai.ui.component.GlassButton
 import com.infinityai.ui.component.GlassSurface
-import com.infinityai.ui.theme.GlassAccent
 import androidx.compose.material3.MaterialTheme
-import com.infinityai.ui.theme.GlassAccent
 import com.infinityai.ui.theme.GlassTypography
 import infinityai.composeapp.generated.resources.Res
 import infinityai.composeapp.generated.resources.welcome_button
@@ -32,6 +30,7 @@ import infinityai.composeapp.generated.resources.welcome_subtitle
 import infinityai.composeapp.generated.resources.welcome_title
 import org.jetbrains.compose.resources.ExperimentalResourceApi
 import org.jetbrains.compose.resources.stringResource
+import com.infinityai.common.AppStrings
 
 @OptIn(ExperimentalResourceApi::class)
 @Composable
@@ -73,11 +72,11 @@ fun WelcomeScreen(viewModel: WizardViewModel) {
                 // Language Switcher
                 Row {
                     TextButton(onClick = { viewModel.setLanguage("en") }) {
-                        Text("English", color = if (currentLanguage == "en") GlassAccent else MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(AppStrings.Language.ENGLISH, color = if (currentLanguage == "en") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Spacer(Modifier.width(8.dp))
                     TextButton(onClick = { viewModel.setLanguage("fr") }) {
-                        Text("Français", color = if (currentLanguage == "fr") GlassAccent else MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(AppStrings.Language.FRENCH, color = if (currentLanguage == "fr") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -88,7 +87,7 @@ fun WelcomeScreen(viewModel: WizardViewModel) {
             Spacer(Modifier.width(24.dp))
             GlassSurface(modifier = Modifier.width(350.dp).fillMaxHeight()) {
                 Column(modifier = Modifier.padding(24.dp)) {
-                    Text("Recent Projects", style = GlassTypography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
+                    Text(AppStrings.Message.RECENT_PROJECTS, style = GlassTypography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
                     Spacer(Modifier.height(16.dp))
                     ProjectHistoryList(workspaces) { workspace ->
                         viewModel.selectProject(workspace.rootPath)

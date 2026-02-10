@@ -20,9 +20,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.infinityai.domain.ProjectWorkspace
 import com.infinityai.ui.component.GlassCard
-import com.infinityai.ui.theme.GlassAccent
 import androidx.compose.material3.MaterialTheme
 import com.infinityai.ui.theme.GlassTypography
+import com.infinityai.common.AppStrings
 
 @Composable
 fun ProjectHistoryList(
@@ -49,8 +49,8 @@ fun ProjectHistoryList(
                 ) {
                     Icon(
                         imageVector = Icons.Default.List,
-                        contentDescription = "Project",
-                        tint = GlassAccent,
+                        contentDescription = AppStrings.Label.PROJECT,
+                        tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.padding(end = 16.dp),
                     )
 
@@ -84,7 +84,7 @@ private fun DisplayTime(timestamp: Long) {
     // Simple time logic or use java.time if available
     // For now simple placeholder or basic formatting
     Text(
-        text = "Recently",
+        text = AppStrings.Label.RECENTLY,
         style = GlassTypography.labelSmall.copy(fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant),
     )
 }

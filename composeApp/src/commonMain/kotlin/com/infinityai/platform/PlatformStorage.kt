@@ -15,4 +15,6 @@ expect object PlatformStorage {
     fun isFile(path: String): Boolean
 
     fun getCurrentTimeMillis(): Long
+
+    fun getUsableSpace(path: String): Long
 }

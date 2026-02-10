@@ -20,6 +20,32 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.InternalSerializationApi
 import kotlinx.serialization.json.Json
+import com.infinityai.common.AppConstants
+
+    private suspend fun <T> safeCall(
+        operationName: String,
+        default: T,
+        block: suspend () -> T
+    ): T {
+        return try {
+            block()
+        } catch (e: io.ktor.client.plugins.ClientRequestException) {
+            println("OllamaClient: $operationName failed: HTTP ${e.response.status}")
+            default
+        } catch (e: io.ktor.client.plugins.ServerResponseException) {
+            println("OllamaClient: $operationName failed: Server Error ${e.response.status}")
+            default
+        } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+            println("OllamaClient: $operationName timed out")
+            default
+        } catch (e: Exception) {
+            println("OllamaClient: $operationName failed: ${e.message}")
+            e.printStackTrace()
+            default
+        }
+    }
+
+
 
 @OptIn(InternalSerializationApi::class)
 class OllamaClient {
@@ -35,35 +61,26 @@ class OllamaClient {
             }
             install(HttpTimeout) {
                 requestTimeoutMillis = HttpTimeout.INFINITE_TIMEOUT_MS
-                connectTimeoutMillis = 30000 // 30s connect timeout
+                connectTimeoutMillis = AppConstants.TIMEOUT_CONNECT
                 socketTimeoutMillis = HttpTimeout.INFINITE_TIMEOUT_MS
             }
         }
 
-    private val baseUrl = "http://localhost:11434"
+    private val baseUrl = AppConstants.OLLAMA_BASE_URL
 
     suspend fun checkHealth(): Boolean {
-        return try {
+        return safeCall("checkHealth", false) {
             println("OllamaClient: Checking Ollama health...")
             System.out.flush()
             val response = client.get("$baseUrl/api/tags")
             response.status.value == 200 && !response.toString().contains("error")
-        } catch (e: Exception) {
-            println("OllamaClient: Health check failed: ${e.message}")
-            System.out.flush()
-            false
         }
     }
 
     suspend fun getTags(): List<String> {
-        return try {
+        return safeCall("getTags", emptyList()) {
             val response: TagsResponse = client.get("$baseUrl/api/tags").body()
             response.models.map { it.name }
-        } catch (e: Exception) {
-            println("OllamaClient: Error getting tags: ${e.message}")
-            System.out.flush()
-            e.printStackTrace()
-            emptyList()
         }
     }
 
@@ -210,10 +227,13 @@ class OllamaClient {
                         println("OllamaClient: Executing POST request (timeout: ${timeoutMs/1000}s)...")
                         System.out.flush()
                         
-                        kotlinx.coroutines.withTimeoutOrNull(timeoutMs) {
                             val request = client.preparePost("$baseUrl/api/generate") {
                                 contentType(ContentType.Application.Json)
                                 setBody(GenerateRequest(model = model, prompt = prompt, stream = true, think = think, context = context, options = options))
+                                timeout {
+                                    socketTimeoutMillis = HttpTimeout.INFINITE_TIMEOUT_MS
+                                    connectTimeoutMillis = 30000
+                                }
                             }
                             
                             request.execute { response ->
@@ -234,7 +254,7 @@ class OllamaClient {
                                 var lineReadAttempts = 0
                                 var lastReadTime = System.currentTimeMillis()
                                 
-                                while (!channel.isClosedForRead && lineReadAttempts < 1000) {
+                                while (!channel.isClosedForRead) {
                                     try {
                                         val line = channel.readUTF8Line() ?: break
                                         lastReadTime = System.currentTimeMillis()
@@ -262,7 +282,6 @@ class OllamaClient {
                                 println("OllamaClient: Stream channel closed. Read $lineReadAttempts lines.")
                                 System.out.flush()
                             }
-                        }
                         
                         if (!responseReceived) {
                             throw Exception("POST request timed out after ${timeoutMs/1000} seconds - Ollama did not respond")

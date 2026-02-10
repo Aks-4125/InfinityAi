@@ -39,7 +39,6 @@ import com.infinityai.ui.util.MdBlock.Divider
 import com.infinityai.ui.util.MdBlock.Header
 import com.infinityai.ui.util.MdBlock.Paragraph
 import com.infinityai.ui.theme.GlassTypography
-import com.infinityai.ui.theme.GlassAccent
 
 @Composable
 fun MarkdownDisplay(
@@ -123,7 +122,7 @@ private fun CollapsibleHeaderSection(section: MarkdownSection.Collapsible) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = GlassAccent,
+                    tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(20.dp),
                 )
                 Spacer(Modifier.width(8.dp))
@@ -248,7 +247,7 @@ private fun RenderCodeBlock(block: CodeBlock) {
                     Text(
                         text = "Copy",
                         style = GlassTypography.labelSmall,
-                        color = GlassAccent,
+                        color = MaterialTheme.colorScheme.primary,
                     )
                 }
             }

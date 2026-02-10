@@ -1,6 +1,7 @@
 package com.infinityai.ui.wizard
 
 import androidx.compose.foundation.layout.Arrangement
+import com.infinityai.common.AppStrings
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,40 +28,40 @@ fun IndexingScreen(viewModel: WizardViewModel) {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text("Indexing Project", style = MaterialTheme.typography.headlineMedium)
+        Text(AppStrings.Title.INDEXING_PROJECT, style = MaterialTheme.typography.headlineMedium)
         Spacer(Modifier.height(32.dp))
 
         when (val s = state) {
             is WizardViewModel.IndexingUiState.Idle -> {
-                Text("Preparing to index...")
+                Text(AppStrings.Message.INDEXING_PREPARING)
                 LinearProgressIndicator()
             }
             is WizardViewModel.IndexingUiState.Progress -> {
                 val filename = s.currentFile.replace("\\", "/").split("/").last()
-                Text("Processing: $filename")
+                Text(AppStrings.Label.processingFile(filename))
                 Spacer(Modifier.height(8.dp))
                 if (s.total > 0) {
                     val progress = s.indexed.toFloat() / s.total.toFloat()
                     LinearProgressIndicator(progress = progress)
                     Spacer(Modifier.height(8.dp))
-                    Text("${s.indexed} / ${s.total} files")
+                    Text(AppStrings.Label.indexedFiles(s.indexed, s.total))
                 } else {
                     LinearProgressIndicator()
                 }
             }
             is WizardViewModel.IndexingUiState.Completed -> {
-                Text("Indexing Complete!", color = Color.Green, style = MaterialTheme.typography.headlineSmall)
+                Text(AppStrings.Message.INDEXING_COMPLETE, color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.headlineSmall)
                 Spacer(Modifier.height(16.dp))
                 Button(onClick = {
                     viewModel.navigateToChat()
                 }) {
-                    Text("Start Querying")
+                    Text(AppStrings.Action.START_QUERYING)
                 }
             }
             is WizardViewModel.IndexingUiState.Error -> {
-                Text("Error: ${s.message}", color = Color.Red)
+                Text("Error: ${s.message}", color = MaterialTheme.colorScheme.error)
                 Button(onClick = { /* Retry? */ }) {
-                    Text("Retry")
+                    Text(AppStrings.Action.RETRY)
                 }
             }
         }

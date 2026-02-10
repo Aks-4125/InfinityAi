@@ -37,4 +37,8 @@ actual object PlatformStorage {
     actual fun getCurrentTimeMillis(): Long {
         return System.currentTimeMillis()
     }
+
+    actual fun getUsableSpace(path: String): Long {
+         return File(path).usableSpace
+    }
 }

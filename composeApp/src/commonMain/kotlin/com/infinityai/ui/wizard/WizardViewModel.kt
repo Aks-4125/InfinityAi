@@ -15,6 +15,9 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.InternalSerializationApi
 import kotlin.math.absoluteValue
 import kotlin.math.pow
+import com.infinityai.common.AppStrings
+import com.infinityai.common.AppConstants
+import kotlinx.coroutines.Job
 
 
 @OptIn(InternalSerializationApi::class)
@@ -23,6 +26,10 @@ class WizardViewModel {
 
     // Services
     private val workspaceRepository = com.infinityai.data.WorkspaceRepository()
+    
+    // Config Imports
+    // import com.infinityai.common.AppStrings // Added via package import or direct usage if I add import line
+
     private val fileWatcherService = com.infinityai.service.FileWatcherService()
 
     // Theme State
@@ -80,6 +87,13 @@ class WizardViewModel {
 
     // Feature Flag: Status Indicator
     val isStatusIndicatorEnabled = MutableStateFlow(true)
+    
+    private val _selectedWorkspace = MutableStateFlow<com.infinityai.domain.ProjectWorkspace?>(null)
+    val selectedWorkspace = _selectedWorkspace.asStateFlow()
+
+    fun selectWorkspace(workspace: com.infinityai.domain.ProjectWorkspace) {
+        _selectedWorkspace.value = workspace
+    }
 
     init {
         scope.launch(Dispatchers.IO) {
@@ -143,6 +157,18 @@ class WizardViewModel {
                 checkSelectedModelAvailability()
             }
             WizardStep.ModelSelection -> _currentStep.value = WizardStep.ProjectSelection
+            WizardStep.ProjectSelection -> _currentStep.value = WizardStep.Indexing
+            else -> {}
+        }
+    }
+
+    fun previousStep() {
+        when (_currentStep.value) {
+            WizardStep.OllamaSetup -> _currentStep.value = WizardStep.Welcome
+            WizardStep.ModelSelection -> _currentStep.value = WizardStep.OllamaSetup
+            WizardStep.ProjectSelection -> _currentStep.value = WizardStep.ModelSelection
+            WizardStep.Indexing -> _currentStep.value = WizardStep.ProjectSelection
+            // Chat - usually no back from Chat to Indexing, maybe? Let's leave it for now.
             else -> {}
         }
     }
@@ -208,7 +234,7 @@ class WizardViewModel {
 
 
     // Model Constants
-    private val MODEL_EMBEDDING = "nomic-embed-text"
+    private val MODEL_EMBEDDING = "qwen3-embedding:0.6b"
 
     // Configurable Settings
     private val _availableModels = listOf(
@@ -254,7 +280,7 @@ class WizardViewModel {
     private val _selectedChatModel = MutableStateFlow("qwen2.5-coder:7b")
     val selectedChatModel = _selectedChatModel.asStateFlow()
     
-    private val _contextWindowSize = MutableStateFlow(9216) // 4k for better performance with 7B model
+    private val _contextWindowSize = MutableStateFlow(32768) // 32k default for better context
     val contextWindowSize = _contextWindowSize.asStateFlow()
     
 
@@ -269,6 +295,18 @@ class WizardViewModel {
     fun downloadModel() {
         scope.launch {
             _ollamaStatus.value = OllamaStatus.DownloadingModel
+
+            // 0. Pre-flight Disk Check
+            val appDir = com.infinityai.platform.PlatformStorage.getAppDataDir()
+            val freeBytes = com.infinityai.platform.PlatformStorage.getUsableSpace(appDir)
+            if (freeBytes < AppConstants.MIN_DISK_SPACE_BYTES) {
+                val freeGb = freeBytes / (1024 * 1024 * 1024)
+                val msg = AppStrings.Message.insufficientDiskSpace(freeGb)
+                log(msg)
+                _uiMessage.emit(msg)
+                _ollamaStatus.value = OllamaStatus.NotInstalled // Or appropriate error state
+                return@launch
+            }
 
             // 1. Download Embedding Model
             _downloadMessage.value = "Downloading embedding model ($MODEL_EMBEDDING)..."
@@ -711,8 +749,8 @@ class WizardViewModel {
             val started = ollamaManager.startOllama()
             
             if (!started) {
-                val msg = "Ollama not found or not running. Cannot open project."
-                log("$msg Path: $path")
+                val msg = AppStrings.Message.ollamaConnectionFailed(path)
+                log(msg)
                 _ollamaStatus.value = OllamaStatus.NotRunning
                 _uiMessage.emit(msg)
                 return@launch
@@ -732,7 +770,7 @@ class WizardViewModel {
             // Initialize Backend for this project
             val newVectorDb = com.infinityai.backend.indexing.VectorDatabase(dbPath)
             vectorDb = newVectorDb
-            indexingService = com.infinityai.backend.indexing.IndexingService(ollamaClient, newVectorDb) { msg -> log(msg) }
+            indexingService = com.infinityai.backend.indexing.IndexingService(ollamaClient, newVectorDb, MODEL_EMBEDDING) { msg -> log(msg) }
 
             if (existing != null) {
                 // Reuse Logic
@@ -743,12 +781,20 @@ class WizardViewModel {
 
                 // Load DB
                 newVectorDb.load()
+                
+                // Dimension Check for Model Switch (Nomic 768 vs Qwen 1024)
+                val currentDim = newVectorDb.getDimension()
+                if (currentDim != 0 && currentDim != 1024) { // Assumes Qwen is 1024. If it's different, this will self-correct on next run.
+                     log("DB Dimension Mismatch (Found $currentDim, Expected ~1024). Clearing DB for new model.")
+                     newVectorDb.clear()
+                }
+
                 val count = newVectorDb.count()
                 _docCount.value = count
                 _indexedFiles.value = newVectorDb.listFiles()
 
                 if (count == 0) {
-                    log("Existing workspace has 0 indexed files. Forcing re-index.")
+                    log("Workspace has 0 indexed files (or was cleared). Forcing index.")
                     startIndexingProcess(path)
                 } else {
                     // Start Watching
@@ -800,7 +846,7 @@ class WizardViewModel {
             val started = ollamaManager.startOllama()
             
             if (!started) {
-                val msg = "Ollama not found. Cannot open file."
+                val msg = AppStrings.Message.OLLAMA_NOT_FOUND_FILE
                 log("$msg Path: $path")
                 _ollamaStatus.value = OllamaStatus.NotRunning
                 _uiMessage.emit(msg)
@@ -819,7 +865,7 @@ class WizardViewModel {
             // Initialize Backend for this file
             val newVectorDb = com.infinityai.backend.indexing.VectorDatabase(dbPath)
             vectorDb = newVectorDb
-            indexingService = com.infinityai.backend.indexing.IndexingService(ollamaClient, newVectorDb) { msg -> log(msg) }
+            indexingService = com.infinityai.backend.indexing.IndexingService(ollamaClient, newVectorDb, MODEL_EMBEDDING) { msg -> log(msg) }
 
             // Create (or overwrite) workspace for this file selection
             // We treat it as a "project" but with a single file
@@ -964,9 +1010,19 @@ class WizardViewModel {
     // Chat State
     private val _chatHistory = MutableStateFlow<List<ChatMessage>>(emptyList())
     val chatHistory = _chatHistory.asStateFlow()
-
     private val _isAnswerLoading = MutableStateFlow(false)
     val isAnswerLoading = _isAnswerLoading.asStateFlow()
+    // Track the current generation job to allow cancellation -- todo check for superviser job if multiple chat
+    private var currentGenerationJob: Job? = null
+
+    fun stopGeneration() {
+        if (_isAnswerLoading.value) {
+            log("User requested to stop generation.")
+            currentGenerationJob?.cancel()
+            _isAnswerLoading.value = false
+            currentGenerationJob = null
+        }
+    }
 
     fun preloadModelAndCheckHealth() {
         scope.launch {
@@ -1046,7 +1102,7 @@ class WizardViewModel {
     }
 
     private fun internalSubmitQuery(query: String) {
-        scope.launch {
+        currentGenerationJob = scope.launch {
             try {
                 log("--- New Request ---")
                 log("Query: '$query'")
@@ -1131,6 +1187,21 @@ class WizardViewModel {
                     ""
                 }
 
+                // Inject Project Structure for Architecture Context
+                val allFiles = vectorDb?.listFiles()?.sorted() ?: emptyList()
+                val structureStr = if (allFiles.isNotEmpty()) {
+                    val limitedFiles = allFiles.take(800) // limit to avoid massive overflow
+                    val overflow = if (allFiles.size > 800) "... (+${allFiles.size - 800} more)" else ""
+                    """
+                    <project_structure>
+                    ${limitedFiles.joinToString("\n")}
+                    $overflow
+                    </project_structure>
+                    """.trimIndent()
+                } else {
+                    ""
+                }
+
                 val prompt =
                     """
                     <system>
@@ -1138,7 +1209,7 @@ class WizardViewModel {
                     I will provide you with RELEVANT CODE CONTEXT from the project and the CONVERSATION HISTORY.
                     
                     Instructions:
-                    1. ANALYZE the provided <context_file> blocks and the User's Query.
+                    1. ANALYZE the provided <context_file> blocks, <project_structure>, and the User's Query.
                     2. THINK STEP-BY-STEP. Break down your reasoning logically before providing the final answer.
                     3. COMPREHENSIVE ANSWER: Provide detailed explanations, not just brief summaries.
                     4. CITATIONS: When using information from a file, you MUST cite the file name.
@@ -1146,6 +1217,8 @@ class WizardViewModel {
                     6. LIMITATIONS: If the context is insufficient, state clearly what is missing and ask for clarification. Do not hallucinate code.
                     7. FORMATTING: Use Markdown headers, bullet points, and code blocks to make your answer easy to read.
                     </system>
+
+                    $structureStr
 
                     <code_context>
                     $contextText
@@ -1182,7 +1255,10 @@ class WizardViewModel {
 
                 log("Sending request to Ollama ($chatModel) with ctx=$contextSize...")
                 
-                val options = mapOf("num_ctx" to kotlinx.serialization.json.JsonPrimitive(contextSize))
+                val options = mapOf(
+                    "num_ctx" to kotlinx.serialization.json.JsonPrimitive(contextSize),
+                    "num_predict" to kotlinx.serialization.json.JsonPrimitive(-1) // -1 = infinite generation (up to context)
+                )
 
                 // Health check before streaming
                 log("[STEP 3.6] Verifying Ollama health...")
@@ -1277,7 +1353,6 @@ class WizardViewModel {
                                     liveTabs[liveIndex] = liveTabs[liveIndex].copy(messages = msgs)
                                     log("[UI UPDATE] Updating state with ${displayContent.length} chars")
                                     _tabs.value = liveTabs
-                                    log("[UI UPDATE] State updated successfully")
                                 }
                             }
                         }

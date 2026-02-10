@@ -21,6 +21,7 @@ sealed class IndexingStatus {
 class IndexingService(
     private val ollamaClient: OllamaClient,
     private val vectorDb: VectorDatabase,
+    private val embeddingModel: String,
     private val logger: (String) -> Unit = {},
 ) {
     private val fileWalker = FileWalker()
@@ -42,27 +43,31 @@ class IndexingService(
                     files.map { file ->
                         launch {
                             semaphore.withPermit {
-                                // Chunk text
                                 val chunks = TextChunker.chunk(file.content)
 
                                 for ((index, chunk) in chunks.withIndex()) {
-                                    // Generate embedding
-                                    val embedding = ollamaClient.generateEmbeddings("nomic-embed-text", chunk, maxRetries = 5)
-                                    if (embedding.isNotEmpty()) {
-                                        val doc =
-                                            VectorDocument(
-                                                id = "${file.path}#$index",
-                                                filePath = file.path,
-                                                content = chunk,
-                                                embedding = embedding,
-                                            )
-                                        // vectorDb.add == thread safe? check later
-                                        mutex.withLock {
-                                            vectorDb.add(doc)
+                                    try {
+                                        // Generate embedding
+                                        val embedding = ollamaClient.generateEmbeddings(embeddingModel, chunk, maxRetries = 2) // Reduced retries for fail-fast
+                                        if (embedding.isNotEmpty()) {
+                                            val doc =
+                                                VectorDocument(
+                                                    id = "${file.path}#$index",
+                                                    filePath = file.path,
+                                                    content = chunk,
+                                                    embedding = embedding,
+                                                )
+                                            // vectorDb.add == thread safe? check later
+                                            mutex.withLock {
+                                                vectorDb.add(doc)
+                                            }
+                                            if (index == 0) logger("Indexed chunk 0 for ${file.path.takeLast(20)}...")
+                                        } else {
+                                            logger("Failed to generate embedding for ${file.path.takeLast(20)} chunk $index (Empty response)")
                                         }
-                                        if (index == 0) logger("Indexed chunk 0 for ${file.path.takeLast(20)}...")
-                                    } else {
-                                        logger("Failed to generate embedding for ${file.path.takeLast(20)} chunk $index")
+                                    } catch (e: Exception) {
+                                        logger("Skipping chunk $index of ${file.path.takeLast(20)} due to error: ${e.message}")
+                                        // Continue to next chunk/file. Do not crash.
                                     }
                                 }
 
