@@ -115,3 +115,69 @@ Added a `THIRD_PARTY_LICENSES.md` file in the app bundle containing:
 | **Internet** | Not needed after setup | Always required |
 | **Enterprise Ready** | Air-gapped compatible | Requires internet access |
 | **Customization** | Choose your own model (easy to upgrade model in future) | Locked to provider's model |
+
+---
+
+## 8. Key Features
+
+### 🔍 RAG-Powered Code Understanding
+- Indexes your entire codebase into a **local vector database** using embeddings
+- AI answers are **context-aware** — grounded in your actual code, not just general knowledge
+- Retrieval-Augmented Generation ensures accurate, project-specific responses
+
+### 🧠 Hive Mind (Knowledge Graph)
+- Auto-generates an **architectural map** of your project (classes, functions, dependencies)
+- Injected into every prompt so the AI deeply understands your project structure
+- Stored locally at `.ai/knowledge_graph.json`
+
+### ⚡ Smart / Differential Indexing
+- Re-opening a project **only re-indexes new or modified files**
+- Deleted files are automatically cleaned from the index
+- Saves time on large codebases — no full re-indexing needed
+
+### 👁️ Incremental File Watching
+- **Real-time file system monitoring** detects file changes as you code
+- Triggers instant re-indexing so the AI always has up-to-date context
+
+### 💬 Streaming Responses
+- Real-time **token-by-token** response streaming with live UI updates
+- No waiting for the full response — see the answer as it's generated
+
+### 🤔 Reasoning Model Support (DeepSeek-R1)
+- Collapsible **"Thinking" UI** for DeepSeek-R1 chain-of-thought reasoning
+- Parses `<think>` tags to show the AI's thought process before the final answer
+
+### 📝 Rich Markdown Rendering
+- Syntax-highlighted **code blocks** with copy-to-clipboard
+- Collapsible sections, inline formatting (bold, italic, code), and bullet points
+
+### 🔄 Multi-Model Selection
+- Choose from **4 models**: Qwen2.5-Coder (7B/14B) or DeepSeek-R1 (7B/14B)
+- License transparency — each model's license is shown during selection
+- Configurable **context window** (default 32k tokens)
+
+### 💾 Chat Persistence
+- All chats are **saved per-project** and restored when you re-open
+- Never lose your conversation history
+
+### 🔥 Model Warm-Up
+- Pre-loads the selected model into **GPU/RAM** on startup
+- Ensures the first response is fast, with no cold-start delay
+
+### 🎨 Premium Glassmorphism UI
+- Glass-effect cards, **liquid animated backgrounds**, and dark mode
+- Modern, polished design system built with Compose Multiplatform
+
+### 📂 File Explorer & Single File Mode
+- Built-in **tree view** with fuzzy search (exact, prefix, word-boundary, subsequence matching)
+- **Single File Mode** — focus the AI on one file for quick code review
+
+### 📑 Multi-Tab Chat
+- Open **multiple chat sessions** and file viewers in tabs
+- Work on different parts of your codebase simultaneously
+
+### 🛑 Stop Generation
+- **Cancel** in-progress AI responses at any time
+
+### 🖥️ Cross-Platform
+- Runs on **Windows** and **macOS** via Kotlin Multiplatform + Compose
