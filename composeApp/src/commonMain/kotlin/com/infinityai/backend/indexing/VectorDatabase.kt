@@ -8,6 +8,7 @@ data class VectorDocument(
     val filePath: String,
     val content: String,
     val embedding: List<Double>,
+    val lastModified: Long = 0L,
 )
 
 expect class VectorDatabase(storagePath: String = "vectors.json") {
@@ -29,4 +30,8 @@ expect class VectorDatabase(storagePath: String = "vectors.json") {
     fun listFiles(): List<String>
 
     fun clear()
+
+    fun getLastModified(filePath: String): Long? // Optional metadata not always in DB
+    
+    fun remove(filePath: String)
 }

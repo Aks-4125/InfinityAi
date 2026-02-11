@@ -1,0 +1,16 @@
+flowchart TD
+    A[User Question] --> B[Generate Embedding]
+    B --> C{Tab Type?}
+    C -->|File| D[Full File + 5 Chunks]
+    C -->|Chat| E[Top 20 Chunks]
+    D --> F[Context Assembly]
+    E --> F
+    F --> G[Project Structure + Hive Mind]
+    G --> H[Build Prompt]
+    H --> I[Health Check + Warm-Up]
+    I --> J[Stream Response]
+    J --> K{Reasoning?}
+    K -->|Yes| L[ThinkingBlock UI]
+    K -->|No| M[Live Update]
+    L --> M
+    M --> N[Save + Done]

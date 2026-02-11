@@ -41,4 +41,8 @@ actual object PlatformStorage {
     actual fun getUsableSpace(path: String): Long {
          return File(path).usableSpace
     }
+
+    actual fun getLastModified(path: String): Long {
+        return File(path).lastModified()
+    }
 }

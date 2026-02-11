@@ -195,13 +195,11 @@ private fun RenderParagraph(block: Paragraph) {
         parseInlineFormatting(block.text, codeBackgroundColor, codeTextColor) 
     }
     
-    SelectionContainer {
-        Text(
-            text = styledText,
-            style = GlassTypography.bodyLarge.copy(lineHeight = 24.sp), 
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-    }
+    Text(
+        text = styledText,
+        style = GlassTypography.bodyLarge.copy(lineHeight = 24.sp), 
+        color = MaterialTheme.colorScheme.onSurface,
+    )
 }
 
 @Composable
@@ -255,15 +253,13 @@ private fun RenderCodeBlock(block: CodeBlock) {
             HorizontalDivider(color = borderColor)
 
             // Code
-            SelectionContainer {
-                Text(
-                    text = block.code,
-                    modifier = Modifier.padding(12.dp),
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 13.sp,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-            }
+            Text(
+                text = block.code,
+                modifier = Modifier.padding(12.dp),
+                fontFamily = FontFamily.Monospace,
+                fontSize = 13.sp,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
         }
     }
 }
@@ -279,9 +275,7 @@ private fun RenderBullet(block: Bullet) {
              parseInlineFormatting(block.text, codeBackgroundColor, codeTextColor) 
         }
         
-        SelectionContainer {
-            Text(text = styledText, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-        }
+        Text(text = styledText, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
     }
 }
 

@@ -2,6 +2,8 @@ package com.infinityai.ui.wizard
 
 import com.infinityai.backend.OllamaClient
 import com.infinityai.backend.OllamaManager
+import com.infinityai.backend.indexing.IndexingService
+import com.infinityai.backend.indexing.IndexingStatus
 import com.infinityai.domain.FileEvent
 import com.infinityai.ui.component.FileNode
 import kotlinx.coroutines.CoroutineScope
@@ -13,11 +15,18 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.InternalSerializationApi
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.JsonObject
 import kotlin.math.absoluteValue
 import kotlin.math.pow
 import com.infinityai.common.AppStrings
 import com.infinityai.common.AppConstants
+import com.infinityai.domain.ProjectWorkspace
+import com.infinityai.platform.PlatformStorage
 import kotlinx.coroutines.Job
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
 
 
 @OptIn(InternalSerializationApi::class)
@@ -33,7 +42,7 @@ class WizardViewModel {
     private val fileWatcherService = com.infinityai.service.FileWatcherService()
 
     // Theme State
-    private val _isDarkMode = MutableStateFlow(false) // Default to Light
+    private val _isDarkMode = MutableStateFlow(true) // Default to Light
     val isDarkMode = _isDarkMode.asStateFlow()
 
     // Debug Logs
@@ -769,7 +778,8 @@ class WizardViewModel {
             // Initialize Backend for this project
             val newVectorDb = com.infinityai.backend.indexing.VectorDatabase(dbPath)
             vectorDb = newVectorDb
-            indexingService = com.infinityai.backend.indexing.IndexingService(ollamaClient, newVectorDb, MODEL_EMBEDDING) { msg -> log(msg) }
+            // Hive Mind: Pass selected chat model for KG generation
+            indexingService = com.infinityai.backend.indexing.IndexingService(ollamaClient, newVectorDb, MODEL_EMBEDDING, _selectedChatModel.value) { msg -> log(msg) }
 
             if (existing != null) {
                 // Reuse Logic
@@ -792,11 +802,10 @@ class WizardViewModel {
                 _docCount.value = count
                 _indexedFiles.value = newVectorDb.listFiles()
 
-                if (count == 0) {
-                    log("Workspace has 0 indexed files (or was cleared). Forcing index.")
-                    startIndexingProcess(path)
-                } else {
-                    // Start Watching
+                // Hive Mind: Always trigger smart update (Differential Indexing)
+                // This ensures we catch new files or modifications since last run
+                log("Triggering Smart Index Update for $path...")
+                startIndexingProcess(path)
                     fileWatcherService.startWatching(path)
 
                     // Load Chat History
@@ -805,7 +814,7 @@ class WizardViewModel {
                     // Go directly to Chat and preload model
                     _currentStep.value = WizardStep.Chat
                     preloadModelAndCheckHealth()
-                }
+
             } else {
                 // New Project Logic
                 log("Creating new workspace for: $path")
@@ -815,7 +824,7 @@ class WizardViewModel {
                         name = path.replace("\\", "/").split("/").last(),
                         rootPath = path,
                         embeddingDbPath = dbPath,
-                        lastOpened = com.infinityai.platform.PlatformStorage.getCurrentTimeMillis(),
+                        lastOpened = PlatformStorage.getCurrentTimeMillis(),
                         lastIndexed = 0,
                     )
                 currentWorkspace = workspace
@@ -859,7 +868,7 @@ class WizardViewModel {
             // Setup DB Path - Local .ai folder in parent dir
             val parentDir = if (path.contains("/") || path.contains("\\")) {
                  val p = path.replace("\\", "/")
-                 p.substring(0, p.lastIndexOf("/"))
+                p.take(p.lastIndexOf("/"))
             } else {
                  "."
             }
@@ -868,17 +877,24 @@ class WizardViewModel {
             // Initialize Backend for this file
             val newVectorDb = com.infinityai.backend.indexing.VectorDatabase(dbPath)
             vectorDb = newVectorDb
-            indexingService = com.infinityai.backend.indexing.IndexingService(ollamaClient, newVectorDb, MODEL_EMBEDDING) { msg -> log(msg) }
+            // Hive Mind: Pass selected chat model
+            indexingService = IndexingService(
+                ollamaClient,
+                newVectorDb,
+                MODEL_EMBEDDING,
+                _selectedChatModel.value,
+                path
+            ) { msg -> log(msg) }
 
             // Create (or overwrite) workspace for this file selection
             // We treat it as a "project" but with a single file
             log("Opening single file workspace: $fileName")
-            val workspace = com.infinityai.domain.ProjectWorkspace(
+            val workspace = ProjectWorkspace(
                 id = id,
                 name = fileName, // Name is filename
                 rootPath = path, // Root is file path
                 embeddingDbPath = dbPath,
-                lastOpened = com.infinityai.platform.PlatformStorage.getCurrentTimeMillis(),
+                lastOpened = PlatformStorage.getCurrentTimeMillis(),
                 lastIndexed = 0
             )
 
@@ -926,13 +942,13 @@ class WizardViewModel {
                         accumulatedFiles.add(status.currentFile)
                     }
                 }
-                is com.infinityai.backend.indexing.IndexingStatus.Completed -> {
+                is IndexingStatus.Completed -> {
                     _indexingState.value = IndexingUiState.Completed
-                    _indexedFiles.value = accumulatedFiles
+                    _indexedFiles.value = vectorDb?.listFiles() ?: emptyList()
                     _docCount.value = vectorDb?.count() ?: 0
 
                     // Update workspace metadata
-                    currentWorkspace = currentWorkspace?.copy(lastIndexed = com.infinityai.platform.PlatformStorage.getCurrentTimeMillis())
+                    currentWorkspace = currentWorkspace?.copy(lastIndexed = PlatformStorage.getCurrentTimeMillis())
                     if (currentWorkspace != null) {
                         workspaceRepository.saveWorkspace(currentWorkspace!!)
                     }
@@ -940,7 +956,7 @@ class WizardViewModel {
                     // Start Watching after indexing
                     fileWatcherService.startWatching(path)
                 }
-                is com.infinityai.backend.indexing.IndexingStatus.Error -> {
+                is IndexingStatus.Error -> {
                     _indexingState.value = IndexingUiState.Error(status.message)
                 }
             }
@@ -957,10 +973,20 @@ class WizardViewModel {
                 is FileEvent.Modified,
                 -> {
                     val path = if (event is FileEvent.Created) event.path else (event as FileEvent.Modified).path
-                    log("TODO: Incremental index for $path")
+                    log("Incremental index for $path")
+                    service.indexFile(path)
+                    
+                    // Update UI State
+                    _docCount.value = vectorDb?.count() ?: 0
+                    _indexedFiles.value = vectorDb?.listFiles() ?: emptyList()
                 }
                 is FileEvent.Deleted -> {
-                    log("TODO: Remove index for ${event.path}")
+                    log("Remove index for ${event.path}")
+                    service.removeFile(event.path)
+                    
+                    // Update UI State
+                    _docCount.value = vectorDb?.count() ?: 0
+                    _indexedFiles.value = vectorDb?.listFiles() ?: emptyList()
                 }
             }
         }
@@ -1192,7 +1218,7 @@ class WizardViewModel {
 
                 // Inject Project Structure for Architecture Context
                 val allFiles = vectorDb?.listFiles()?.sorted() ?: emptyList()
-                val structureStr = if (allFiles.isNotEmpty()) {
+                var structureStr = if (allFiles.isNotEmpty()) {
                     val limitedFiles = allFiles.take(800) // limit to avoid massive overflow
                     val overflow = if (allFiles.size > 800) "... (+${allFiles.size - 800} more)" else ""
                     """
@@ -1203,6 +1229,72 @@ class WizardViewModel {
                     """.trimIndent()
                 } else {
                     ""
+                }
+
+                // Hive Mind: Smart Injection (Full Context vs Summary)
+                val kgPath = currentWorkspace?.rootPath?.let { path ->
+                    val root = if (path.endsWith("/") || path.endsWith("\\")) path.dropLast(1) else path
+                    "$root/.ai/knowledge_graph.json"
+                }
+
+                if (kgPath != null && com.infinityai.platform.PlatformStorage.exists(kgPath)) {
+                    val kgJson = com.infinityai.platform.PlatformStorage.readText(kgPath)
+                    if (!kgJson.isNullOrBlank()) {
+                        try {
+                            val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+                            val graph = json.decodeFromString<Map<String, JsonObject>>(kgJson)
+                            // 1. Always inject High-Level Summary (Feature Names)
+                            val featureNames = graph.keys.joinToString(", ")
+                            structureStr += "\n\n<project_features>\nFeatures: $featureNames\n</project_features>"
+                            
+                            // 2. Smart Injection: Check if query mentions a feature keyword
+                            val queryLower = query.lowercase()
+                            val relevantFeatures = graph.filterKeys { feature ->
+                                queryLower.contains(feature.lowercase())
+                            }
+                            
+                            if (relevantFeatures.isNotEmpty()) {
+                                log("Hive Mind: Smart Injecting details for [${relevantFeatures.keys.joinToString()}]")
+                                val relevantJson = json.encodeToString(relevantFeatures)
+                                structureStr += "\n\n<hive_mind_architecture>\n$relevantJson\n</hive_mind_architecture>"
+                            } else {
+                                // Optional: If no feature mentioned, maybe inject top 3? 
+                                // Or rely on summary. For now, let's keep it clean to save tokens.
+                            }
+                        } catch (e: Exception) {
+                           log("Hive Mind: Error parsing Knowledge Graph: ${e.message}")
+                           // Fallback to full injection if small enough (< 10k chars)? 
+                           // For safety/scaling, if parse fails, maybe just skip or inject truncated.
+                        }
+                    }
+                }
+
+                // 3. Explicit File Retrieval (Anti-Hallucination)
+                var explicitContext = ""
+                val indexedFiles = vectorDb?.listFiles() ?: emptyList()
+                val mentionedFiles = indexedFiles.filter { file ->
+                     val fileName = file.replace("\\", "/").split("/").last()
+                     val nameWithoutExt = fileName.substringBeforeLast(".")
+                     // Check: query contains filename OR nameWithoutExtension (case-insensitive)
+                     // "Fruit.kt" or "Fruit"
+                     query.contains(fileName, ignoreCase = true) || 
+                     (nameWithoutExt.length >= 3 && query.contains(nameWithoutExt, ignoreCase = true)) // Min length to avoid matching "is", "in", "do"
+                }
+                
+                if (mentionedFiles.isNotEmpty()) {
+                     val names = mentionedFiles.joinToString { it.replace("\\", "/").split("/").last() }
+                     log("Hive Mind: Explicitly retrieving content for [$names]")
+                     
+                     mentionedFiles.take(3).forEach { path -> // Limit to 3 files to safety
+                         val content = com.infinityai.platform.PlatformStorage.readText(path)
+                         if (!content.isNullOrBlank()) {
+                             val fileName = path.replace("\\", "/").split("/").last()
+                             // Truncate if too huge? 20k chars is ~5k tokens. DeepSeek/Qwen can handle 32k+.
+                             // Let's safe limit to 20k chars per file.
+                             val safeContent = if (content.length > 20000) content.take(20000) + "\n...(truncated)" else content
+                             explicitContext += "\n<explicit_file_context name=\"$fileName\">\n$safeContent\n</explicit_file_context>\n"
+                         }
+                     }
                 }
 
                 val prompt =
@@ -1223,9 +1315,11 @@ class WizardViewModel {
 
                     $structureStr
 
+                    $explicitContext
+
                     <code_context>
                     $contextText
-                    </code_context>
+                    < 
                     
                     $historySection
                     

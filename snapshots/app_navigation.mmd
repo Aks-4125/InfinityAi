@@ -1,0 +1,13 @@
+flowchart TD
+    A([App Launch]) --> B[Welcome]
+    B -->|New| C[Ollama Setup]
+    B -->|Recent| D[Load DB + Smart Index]
+    D --> H[Chat Screen]
+    C -->|Running| E[Model Selection]
+    C -->|Not Running| C1[Start Ollama] --> C
+    E --> F[Download Models]
+    F --> G[Project Selection]
+    G -->|Dir| I[Index Project]
+    G -->|File| J[Index File]
+    I --> H
+    J --> H

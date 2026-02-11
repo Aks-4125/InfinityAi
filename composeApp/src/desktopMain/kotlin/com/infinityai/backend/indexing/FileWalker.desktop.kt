@@ -32,7 +32,7 @@ actual class FileWalker {
 
 
 
-            val allowedExtensions = AppConstants.INDEXABLE_EXTENSIONS
+            val allowedExtensions = AppConstants.FileExtensions.ALL_INDEXABLE
             // Explicitly excluded: xml, json, yml, yaml, properties, toml, bat, sh, gradle, kts (scripts), md, txt
             val ignoredDirs = setOf("build", ".gradle", "Pods", "DerivedData", "node_modules", ".git", ".idea")
 

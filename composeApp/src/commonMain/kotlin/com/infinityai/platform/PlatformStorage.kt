@@ -17,4 +17,6 @@ expect object PlatformStorage {
     fun getCurrentTimeMillis(): Long
 
     fun getUsableSpace(path: String): Long
+    
+    fun getLastModified(path: String): Long
 }

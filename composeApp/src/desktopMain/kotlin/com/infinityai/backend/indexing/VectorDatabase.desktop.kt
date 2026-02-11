@@ -117,4 +117,16 @@ actual class VectorDatabase actual constructor(private val storagePath: String) 
             file.delete()
         }
     }
+
+    actual fun getLastModified(filePath: String): Long? {
+        // Can be optimized with a Map lookup if size grows
+        return documents.find { it.filePath == filePath }?.lastModified
+    }
+    
+    actual fun remove(filePath: String) {
+        val removed = documents.removeIf { it.filePath == filePath }
+        if (removed) {
+            println("VectorDatabase: Removed $filePath")
+        }
+    }
 }
