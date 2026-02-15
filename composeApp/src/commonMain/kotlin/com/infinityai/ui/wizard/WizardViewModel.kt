@@ -1370,23 +1370,28 @@ class WizardViewModel {
                     useThinking = chatModel.contains("r1", ignoreCase = true)
                 )
 
-                // Add initial empty AI message for streaming
-                val currentTabs = _tabs.value.toMutableList()
-                val index = currentTabs.indexOfFirst { it.id == tabId }
-                if (index != -1) {
-                    val initialMsg = ChatMessage("", false, PlatformStorage.getCurrentTimeMillis())
-                    val updatedMsgs = currentTabs[index].messages + initialMsg
-                    currentTabs[index] = currentTabs[index].copy(messages = updatedMsgs)
-                    _tabs.value = currentTabs
-                }
-
                 // Execute pipeline via QueryOrchestrator
+                // AI message is added on first chunk, not before execution
                 var accumulatedThinking = ""
                 var accumulatedResponse = ""
                 var isFirstChunk = true
+                var aiMessageInserted = false
                 var tokenUsagePrompt: Int? = null
                 var tokenUsageCompletion: Int? = null
                 var tokenUsageTotal: Int? = null
+
+                fun insertAiMessageIfNeeded(content: String) {
+                    if (aiMessageInserted) return
+                    val liveTabs = _tabs.value.toMutableList()
+                    val liveIndex = liveTabs.indexOfFirst { it.id == tabId }
+                    if (liveIndex != -1) {
+                        val msg = ChatMessage(content, false, PlatformStorage.getCurrentTimeMillis())
+                        val updatedMsgs = liveTabs[liveIndex].messages + msg
+                        liveTabs[liveIndex] = liveTabs[liveIndex].copy(messages = updatedMsgs)
+                        _tabs.value = liveTabs
+                        aiMessageInserted = true
+                    }
+                }
 
                 withTimeout(420000L) {
                     queryOrchestrator.execute(
@@ -1419,15 +1424,20 @@ class WizardViewModel {
                             accumulatedResponse
                         }
 
-                        // Update UI
-                        val liveTabs = _tabs.value.toMutableList()
-                        val liveIndex = liveTabs.indexOfFirst { it.id == tabId }
-                        if (liveIndex != -1) {
-                            val msgs = liveTabs[liveIndex].messages.toMutableList()
-                            if (msgs.isNotEmpty() && !msgs.last().isUser) {
-                                msgs[msgs.lastIndex] = msgs.last().copy(content = displayContent)
-                                liveTabs[liveIndex] = liveTabs[liveIndex].copy(messages = msgs)
-                                _tabs.value = liveTabs
+                        // Insert AI message on first chunk, then update on subsequent chunks
+                        if (!aiMessageInserted) {
+                            insertAiMessageIfNeeded(displayContent)
+                        } else {
+                            // Update existing AI message
+                            val liveTabs = _tabs.value.toMutableList()
+                            val liveIndex = liveTabs.indexOfFirst { it.id == tabId }
+                            if (liveIndex != -1) {
+                                val msgs = liveTabs[liveIndex].messages.toMutableList()
+                                if (msgs.isNotEmpty() && !msgs.last().isUser) {
+                                    msgs[msgs.lastIndex] = msgs.last().copy(content = displayContent)
+                                    liveTabs[liveIndex] = liveTabs[liveIndex].copy(messages = msgs)
+                                    _tabs.value = liveTabs
+                                }
                             }
                         }
                     }
@@ -1446,35 +1456,23 @@ class WizardViewModel {
                 // we treat the thinking content as the response so the user actually sees it.
                 if (accumulatedResponse.isBlank() && accumulatedThinking.isNotBlank()) {
                     log("DeepSeek Rescue: Detected empty response with content in thinking. Unwrapping...")
+                    insertAiMessageIfNeeded(accumulatedThinking)
                     val liveTabs = _tabs.value.toMutableList()
                     val liveIndex = liveTabs.indexOfFirst { it.id == tabId }
                     if (liveIndex != -1) {
                         val msgs = liveTabs[liveIndex].messages.toMutableList()
                         if (msgs.isNotEmpty() && !msgs.last().isUser) {
-                            // Strip tags effectively by just using the raw proper content
-                            // We prepend a small notice or just let it be raw.
-                            // Let's just show it raw to be least intrusive.
                             msgs[msgs.lastIndex] = msgs.last().copy(content = accumulatedThinking)
                             liveTabs[liveIndex] = liveTabs[liveIndex].copy(messages = msgs)
                             _tabs.value = liveTabs
                         }
                     }
-                    // Populate accumulatedResponse so the error check below passes
                     accumulatedResponse = " (rescued) " 
                 }
 
                 if (accumulatedResponse.isBlank() && accumulatedThinking.isBlank()) {
                     val errorMsg = "No response received. The model might be failing or the context is too large."
-                    val liveTabs = _tabs.value.toMutableList()
-                    val liveIndex = liveTabs.indexOfFirst { it.id == tabId }
-                    if (liveIndex != -1) {
-                        val msgs = liveTabs[liveIndex].messages.toMutableList()
-                        if (msgs.isNotEmpty() && !msgs.last().isUser) {
-                            msgs[msgs.lastIndex] = msgs.last().copy(content = errorMsg)
-                            liveTabs[liveIndex] = liveTabs[liveIndex].copy(messages = msgs)
-                            _tabs.value = liveTabs
-                        }
-                    }
+                    insertAiMessageIfNeeded(errorMsg)
                 }
 
                 saveChats()
