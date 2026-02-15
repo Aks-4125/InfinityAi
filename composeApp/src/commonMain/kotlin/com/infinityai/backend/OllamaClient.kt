@@ -209,6 +209,8 @@ class OllamaClient {
         options: Map<String, kotlinx.serialization.json.JsonElement>? = null,
     ): Flow<GenerateResponse> =
         flow {
+            println("model = $model")
+            println("prompt = $prompt")
             println("OllamaClient: Starting generateStream flow...")
             System.out.flush()
             var retries = 0
@@ -242,9 +244,10 @@ class OllamaClient {
                                 System.out.flush()
                                 
                                 if (response.status.value != 200) {
-                                    println("OllamaClient: HTTP Error ${response.status.value}")
+                                    val errorBody = response.bodyAsText()
+                                    println("OllamaClient: HTTP Error ${response.status.value} - $errorBody")
                                     System.out.flush()
-                                    emit(GenerateResponse(response = "Error: HTTP ${response.status.value}"))
+                                    emit(GenerateResponse(response = "Error: HTTP ${response.status.value} - $errorBody"))
                                     return@execute
                                 }
 

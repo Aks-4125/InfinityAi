@@ -4,6 +4,7 @@ import com.infinityai.backend.OllamaClient
 import com.infinityai.backend.OllamaManager
 import com.infinityai.backend.indexing.IndexingService
 import com.infinityai.backend.indexing.IndexingStatus
+import com.infinityai.backend.indexing.VectorDatabase
 import com.infinityai.domain.FileEvent
 import com.infinityai.ui.component.FileNode
 import kotlinx.coroutines.CoroutineScope
@@ -27,6 +28,17 @@ import com.infinityai.platform.PlatformStorage
 import kotlinx.coroutines.Job
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
+// Cloud Reasoning Architecture
+import com.infinityai.domain.*
+import com.infinityai.prompt.PromptRenderer
+import com.infinityai.reasoning.*
+import com.infinityai.orchestration.*
+import com.infinityai.retrieval.HybridRetriever
+import com.infinityai.reasoning.GitHubModelsBackend
+import com.infinityai.config.AppConfig
+import com.infinityai.config.BackendType
+import com.infinityai.prompt.ConversationTurn
+import com.infinityai.prompt.QueryMode
 
 
 @OptIn(InternalSerializationApi::class)
@@ -71,6 +83,22 @@ class WizardViewModel {
 
     private val ollamaManager = OllamaManager()
     private val ollamaClient = OllamaClient()
+    // Config — must be declared before fields that reference it
+    private var appConfig: AppConfig = AppConfig()
+    // CopilotBackend removed - using GitHubModelsBackend for GitHub ecosystem
+    private var githubModelsBackend: GitHubModelsBackend? = null
+
+    // Cloud Reasoning Architecture
+    // These are re-created in loadAndApplyConfig with config-driven model names
+    private var ollamaBackend = OllamaBackend(ollamaClient, appConfig.ollamaChatModel)
+    private var ollamaEmbeddingProvider = OllamaEmbeddingProvider(ollamaClient, appConfig.ollamaEmbeddingModel)
+    private val reasoningEngine = ReasoningEngine(
+        activeBackend = ollamaBackend
+    )
+    private val queryOrchestrator = QueryOrchestrator(
+        reasoningEngine = reasoningEngine,
+        embeddingProvider = ollamaEmbeddingProvider
+    )
 
     // Dynamic Backend State
     private var vectorDb: com.infinityai.backend.indexing.VectorDatabase? = null
@@ -105,8 +133,27 @@ class WizardViewModel {
     }
 
     init {
+        log("App started. Initializing...")
+
         scope.launch(Dispatchers.IO) {
-            _workspaces.value = workspaceRepository.getWorkspaces().sortedByDescending { it.lastOpened }
+            // 1. Load Workspaces
+            val savedWorkspaces = workspaceRepository.getWorkspaces().sortedByDescending { it.lastOpened }
+            _workspaces.value = savedWorkspaces
+
+            // 2. Preload Config (Global or Last Project)
+            // Strategy: Use last opened project's config as "global" preference for now
+            val lastProject = savedWorkspaces.firstOrNull()
+            val configRoot = lastProject?.rootPath ?: "." 
+            
+            log("Preloading config from: $configRoot")
+            loadAndApplyConfig(configRoot)
+
+            // 3. Trigger Warmup if Ollama
+            if (appConfig.activeBackend == BackendType.OLLAMA) {
+                log("Backend is Ollama. Triggering warmup...")
+                checkOllamaService() // Ensure service is running
+                preloadModelAndCheckHealth() // Warmup model
+            }
         }
 
         // Listen to File Events
@@ -128,6 +175,12 @@ class WizardViewModel {
 
     private fun startHealthCheckLoop() {
         scope.launch(Dispatchers.IO) {
+            // Skip checks for Cloud Backends (Copilot/GitHub Models)
+            if (appConfig.activeBackend != BackendType.OLLAMA) {
+                _ollamaStatus.value = OllamaStatus.Running
+                return@launch
+            }
+
             while (true) {
                 if (isStatusIndicatorEnabled.value) {
                     val isRunning = ollamaManager.isOllamaRunning()
@@ -153,6 +206,12 @@ class WizardViewModel {
     fun nextStep() {
         when (_currentStep.value) {
             WizardStep.Welcome -> {
+                // Skip Ollama Setup & Model Selection if using Cloud Backend
+                if (appConfig.activeBackend != BackendType.OLLAMA) {
+                    _currentStep.value = WizardStep.ProjectSelection
+                    return
+                }
+
                 _currentStep.value = WizardStep.OllamaSetup
                 // checkOllamaService() // Polling loop handles this now, but we can double check
                 if (_ollamaStatus.value == OllamaStatus.Running) {
@@ -175,7 +234,13 @@ class WizardViewModel {
         when (_currentStep.value) {
             WizardStep.OllamaSetup -> _currentStep.value = WizardStep.Welcome
             WizardStep.ModelSelection -> _currentStep.value = WizardStep.OllamaSetup
-            WizardStep.ProjectSelection -> _currentStep.value = WizardStep.ModelSelection
+            WizardStep.ProjectSelection -> {
+                if (appConfig.activeBackend != BackendType.OLLAMA) {
+                    _currentStep.value = WizardStep.Welcome
+                } else {
+                    _currentStep.value = WizardStep.ModelSelection
+                }
+            }
             WizardStep.Indexing -> _currentStep.value = WizardStep.ProjectSelection
             // Chat - usually no back from Chat to Indexing, maybe? Let's leave it for now.
             else -> {}
@@ -184,6 +249,7 @@ class WizardViewModel {
 
     fun setChatModel(modelId: String) {
         _selectedChatModel.value = modelId
+        _userHasSelectedModel = true // User explicitly chose a model
         _isModelPreloaded.value = false // Reset preload status when model changes
         _modelPreloadStatus.value = "Idle"
         checkSelectedModelAvailability()
@@ -196,14 +262,19 @@ class WizardViewModel {
     
     fun setContextWindowSize(size: Int) {
         _contextWindowSize.value = size
+        _userHasSetContextWindow = true // User explicitly changed via slider
     }
 
     private fun checkSelectedModelAvailability() {
         scope.launch {
+            if (appConfig.activeBackend != BackendType.OLLAMA) {
+                _ollamaStatus.value = OllamaStatus.Running
+                return@launch
+            }
             try {
                 // Determine if models exist
                 val tags = ollamaClient.getTags()
-                val embeddingExists = tags.any { it.contains(MODEL_EMBEDDING) }
+                val embeddingExists = tags.any { it.contains(modelEmbedding) }
                 val chatModelExists = tags.any { it.contains(_selectedChatModel.value) }
 
                 if (embeddingExists && chatModelExists) {
@@ -226,6 +297,10 @@ class WizardViewModel {
 
     private fun checkOllamaService() {
         scope.launch {
+            if (appConfig.activeBackend != BackendType.OLLAMA) {
+                _ollamaStatus.value = OllamaStatus.Running
+                return@launch
+            }
             _ollamaStatus.value = OllamaStatus.Checking
             if (ollamaManager.isOllamaRunning()) {
                 _ollamaStatus.value = OllamaStatus.Running
@@ -242,14 +317,17 @@ class WizardViewModel {
     private fun checkOllama() { checkOllamaService() }
 
 
-    // Model Constants
-    private val MODEL_EMBEDDING = "qwen3-embedding:0.6b"
+    // Model names — driven by AppConfig (config.yaml), updated in loadAndApplyConfig
+    private var modelEmbedding = appConfig.ollamaEmbeddingModel
+
+    // Tracks whether user explicitly selected a model (overrides config default)
+    private var _userHasSelectedModel = false
 
     // Configurable Settings
     private val _availableModels = listOf(
         ModelOption(
-            id = "deepseek-r1:7b",
-            name = "DeepSeek-R1 7B",
+            id = "deepseek-r1:8b",
+            name = "DeepSeek-R1 8B",
             description = "Fast reasoning, low resource usage.",
             size = "~4.7GB",
             recommendedFor = "Laptops & standard machines",
@@ -286,11 +364,12 @@ class WizardViewModel {
     )
     val availableModels = _availableModels // Expose as list directly or state flow if dynamic
 
-    private val _selectedChatModel = MutableStateFlow("qwen2.5-coder:7b")
+    private val _selectedChatModel = MutableStateFlow(appConfig.ollamaChatModel)
     val selectedChatModel = _selectedChatModel.asStateFlow()
     
-    private val _contextWindowSize = MutableStateFlow(32768) // 32k default for better context
+    private val _contextWindowSize = MutableStateFlow(appConfig.contextWindowSize)
     val contextWindowSize = _contextWindowSize.asStateFlow()
+    private var _userHasSetContextWindow = false
     
 
 
@@ -318,7 +397,7 @@ class WizardViewModel {
             }
 
             // 1. Download Embedding Model
-            _downloadMessage.value = "Downloading embedding model ($MODEL_EMBEDDING)..."
+            _downloadMessage.value = "Downloading embedding model ($modelEmbedding)..."
             _downloadProgress.value = 0.0
 
             var nomicSuccess = false
@@ -327,11 +406,11 @@ class WizardViewModel {
                 // For now, pull logic in Ollama usually handles "already exists" quickly
                 // but let's check tags first to skip 100% if present.
                 val tags = ollamaClient.getTags()
-                if (tags.any { it.contains(MODEL_EMBEDDING) }) {
+                if (tags.any { it.contains(modelEmbedding) }) {
                    nomicSuccess = true
-                   log("$MODEL_EMBEDDING already exists.")
+                   log("$modelEmbedding already exists.")
                 } else {
-                    ollamaClient.pullModelProgress(MODEL_EMBEDDING).collect { progress ->
+                    ollamaClient.pullModelProgress(modelEmbedding).collect { progress ->
                         when (progress) {
                             is com.infinityai.backend.PullProgress.Downloading -> {
                                 _downloadProgress.value = progress.progress
@@ -348,14 +427,14 @@ class WizardViewModel {
                                 _downloadMessage.value = "Status: ${progress.status}"
                             }
                             is com.infinityai.backend.PullProgress.Error -> {
-                                log("Error downloading $MODEL_EMBEDDING: ${progress.message}")
+                                log("Error downloading $modelEmbedding: ${progress.message}")
                                 _downloadMessage.value = "Error: ${progress.message}"
                             }
                         }
                     }
                 }
             } catch (e: Exception) {
-                log("Error downloading $MODEL_EMBEDDING: ${e.message}")
+                log("Error downloading $modelEmbedding: ${e.message}")
             }
 
             // 2. Download Selected Chat Model
@@ -752,34 +831,46 @@ class WizardViewModel {
     // Select or Open Project
     fun selectProject(path: String) {
         scope.launch(Dispatchers.IO) {
-            // Always check/start Ollama to ensure warmup and verify connection
-            _ollamaStatus.value = OllamaStatus.Checking
-            log("Verifying Ollama connection...")
-            val started = ollamaManager.startOllama()
-            
-            if (!started) {
-                val msg = AppStrings.Message.ollamaConnectionFailed(path)
-                log(msg)
-                _ollamaStatus.value = OllamaStatus.NotRunning
-                _uiMessage.emit(msg)
-                return@launch
+            // 1. Determine Root & Load Config FIRST involved in decision making
+            val root = if (path.endsWith("/") || path.endsWith("\\")) path.dropLast(1) else path
+            loadAndApplyConfig(root)
+
+            // 2. Check if we should skip Ollama check (using loaded config)
+            if (appConfig.activeBackend != BackendType.OLLAMA) {
+                log("Skipping Ollama verification (Backend: ${appConfig.activeBackend})")
+                _ollamaStatus.value = OllamaStatus.Running
+            } else {
+                // Always check/start Ollama to ensure warmup and verify connection
+                _ollamaStatus.value = OllamaStatus.Checking
+                log("Verifying Ollama connection...")
+                val started = ollamaManager.startOllama()
+                
+                if (!started) {
+                    val msg = AppStrings.Message.ollamaConnectionFailed(path)
+                    log(msg)
+                    _ollamaStatus.value = OllamaStatus.NotRunning
+                    _uiMessage.emit(msg)
+                    return@launch
+                }
+                
+                _ollamaStatus.value = OllamaStatus.Running
+                log("Ollama connection verified.")
             }
-            
-            _ollamaStatus.value = OllamaStatus.Running
-            log("Ollama connection verified.")
 
             val id = path.hashCode().absoluteValue.toString() // Stable-ish ID
             val existing = workspaceRepository.getWorkspaceById(id)
 
             // Setup DB Path - Local .ai folder
-            val root = if (path.endsWith("/") || path.endsWith("\\")) path.dropLast(1) else path
+            // Setup DB Path - Local .ai folder
             val dbPath = "$root/.ai/vectors.json"
 
             // Initialize Backend for this project
-            val newVectorDb = com.infinityai.backend.indexing.VectorDatabase(dbPath)
+            val newVectorDb = VectorDatabase(dbPath)
             vectorDb = newVectorDb
-            // Hive Mind: Pass selected chat model for KG generation
-            indexingService = com.infinityai.backend.indexing.IndexingService(ollamaClient, newVectorDb, MODEL_EMBEDDING, _selectedChatModel.value) { msg -> log(msg) }
+            // Hive Mind: Pass config-driven models for embedding & KG generation
+            indexingService = IndexingService(ollamaClient, newVectorDb, modelEmbedding, _selectedChatModel.value, logger = { msg -> log(msg) })
+
+
 
             if (existing != null) {
                 // Reuse Logic
@@ -877,14 +968,15 @@ class WizardViewModel {
             // Initialize Backend for this file
             val newVectorDb = com.infinityai.backend.indexing.VectorDatabase(dbPath)
             vectorDb = newVectorDb
-            // Hive Mind: Pass selected chat model
+            // Hive Mind: Pass config-driven models
             indexingService = IndexingService(
                 ollamaClient,
                 newVectorDb,
-                MODEL_EMBEDDING,
+                modelEmbedding,
                 _selectedChatModel.value,
-                path
-            ) { msg -> log(msg) }
+                path,
+                logger = { msg -> log(msg) }
+            )
 
             // Create (or overwrite) workspace for this file selection
             // We treat it as a "project" but with a single file
@@ -1054,6 +1146,13 @@ class WizardViewModel {
     }
 
     fun preloadModelAndCheckHealth() {
+        if (appConfig.activeBackend != BackendType.OLLAMA) {
+            log("[PRELOAD] Skipping Ollama health check (Active Backend: ${appConfig.activeBackend})")
+            _modelPreloadStatus.value = "Ready (${appConfig.activeBackend})"
+            _isModelPreloaded.value = true
+            return
+        }
+
         scope.launch {
             log("[PRELOAD] Starting model health check and preload...")
             _modelPreloadStatus.value = "Checking Ollama health..."
@@ -1069,13 +1168,13 @@ class WizardViewModel {
                 }
                 
                 if (!health) {
-                    _modelPreloadStatus.value = "⚠ Ollama not responding"
+                    _modelPreloadStatus.value = "Ollama not responding"
                     _isModelPreloaded.value = false
-                    log("[PRELOAD] ✗ Ollama is not healthy")
+                    log("[PRELOAD] Ollama is not healthy")
                     return@launch
                 }
                 
-                log("[PRELOAD] ✓ Ollama is healthy")
+                log("[PRELOAD] Ollama is healthy")
                 _modelPreloadStatus.value = "Loading model ${_selectedChatModel.value}... (may take 2-5 minutes)"
                 
                 // 2. Load model - but don't block message submission if it times out
@@ -1089,17 +1188,17 @@ class WizardViewModel {
                 }
                 
                 if (modelLoaded) {
-                    _modelPreloadStatus.value = "✓ Ready to chat!"
+                    _modelPreloadStatus.value = "Ready to chat!"
                     _isModelPreloaded.value = true
-                    log("[PRELOAD] ✓ Model is loaded and ready")
+                    log("[PRELOAD] Model is loaded and ready")
                 } else {
-                    _modelPreloadStatus.value = "✓ Model loading in background (responses will be slower on first message)"
+                    _modelPreloadStatus.value = "Model loading in background (responses will be slower on first message)"
                     _isModelPreloaded.value = true // Allow sending even if warmup times out
-                    log("[PRELOAD] ⚠ Model preload timed out - still loading or will load on first message")
+                    log("[PRELOAD]  Model preload timed out - still loading or will load on first message")
                 }
                 
             } catch (e: Exception) {
-                _modelPreloadStatus.value = "✓ Model ready (loading in background)"
+                _modelPreloadStatus.value = "Model ready (loading in background)"
                 _isModelPreloaded.value = true // Don't block user
                 log("[PRELOAD] Error during preload: ${e.message} - allowing user to proceed")
             }
@@ -1110,6 +1209,78 @@ class WizardViewModel {
         _currentStep.value = WizardStep.Chat
         // Auto-preload model when navigating to chat
         preloadModelAndCheckHealth()
+    }
+
+    /**
+     * Load config.yaml from the project's .ai/ folder and switch backend accordingly.
+     * If config.yaml doesn't exist or has no github_token, falls back to OLLAMA.
+     */
+    private fun loadAndApplyConfig(projectRoot: String) {
+        try {
+            val configPath = AppConfig.configFilePath(projectRoot)
+            log("DEBUG: Attempting to load config from: $configPath")
+            
+            val content = PlatformStorage.readText(configPath)
+            if (content.isNullOrBlank()) {
+                log("No config.yaml found at $configPath — using defaults (Ollama).")
+                appConfig = AppConfig.fromMap(emptyMap()).copy(activeBackend = BackendType.OLLAMA)
+                // AppConfig.fromMap(emptyMap()) defaults to COPILOT in code, but we force OLLAMA here
+                reasoningEngine.switchBackend(ollamaBackend)
+                return
+            }
+
+            val map = AppConfig.parseSimpleYaml(content)
+            appConfig = AppConfig.fromMap(map)
+            log("Loaded config.yaml: backend=${appConfig.activeBackend}, token=${if (appConfig.githubToken.isNotBlank()) "***" else "(empty)"}")
+
+            // Apply config-driven model defaults (only if user hasn't explicitly selected)
+            modelEmbedding = appConfig.ollamaEmbeddingModel
+            if (!_userHasSelectedModel) {
+                _selectedChatModel.value = appConfig.ollamaChatModel
+                log("Using config chat model: ${appConfig.ollamaChatModel}")
+            } else {
+                log("User has selected model: ${_selectedChatModel.value} (keeping override)")
+            }
+
+            // Apply config-driven context window (only if user hasn't changed via slider)
+            if (!_userHasSetContextWindow) {
+                _contextWindowSize.value = appConfig.contextWindowSize
+                log("Using config context window: ${appConfig.contextWindowSize}")
+            } else {
+                log("User has set context window: ${_contextWindowSize.value} (keeping override)")
+            }
+
+            when (appConfig.activeBackend) {
+                // Copilot deprecated/removed
+                BackendType.GITHUB_MODELS -> {
+                    if (appConfig.githubToken.isBlank()) {
+                        log("⚠️ Backend set to GITHUB_MODELS but github_token is empty — falling back to Ollama.")
+                        appConfig = appConfig.copy(activeBackend = BackendType.OLLAMA)
+                        reasoningEngine.switchBackend(ollamaBackend)
+                    } else {
+                        val backend = GitHubModelsBackend(
+                            token = appConfig.githubToken,
+                            model = appConfig.cloudModel
+                        )
+                        githubModelsBackend = backend
+                        reasoningEngine.switchBackend(backend)
+                        log("✅ Switched reasoning backend to GitHub Models (${appConfig.cloudModel}).")
+                    }
+                }
+                BackendType.OLLAMA -> {
+                    // Re-create OllamaBackend with config-driven model
+                    ollamaBackend = OllamaBackend(ollamaClient, appConfig.ollamaChatModel)
+                    ollamaEmbeddingProvider = OllamaEmbeddingProvider(ollamaClient, appConfig.ollamaEmbeddingModel)
+                    queryOrchestrator.updateEmbeddingProvider(ollamaEmbeddingProvider)
+                    reasoningEngine.switchBackend(ollamaBackend)
+                    log("Backend: Ollama (local). Chat: ${appConfig.ollamaChatModel}, Embedding: ${appConfig.ollamaEmbeddingModel}")
+                }
+            }
+        } catch (e: Exception) {
+            log("Failed to load config.yaml: ${e.message} — using Ollama defaults.")
+            appConfig = AppConfig(activeBackend = BackendType.OLLAMA)
+            reasoningEngine.switchBackend(ollamaBackend)
+        }
     }
 
     fun submitQuery(query: String) {
@@ -1133,340 +1304,170 @@ class WizardViewModel {
     private fun internalSubmitQuery(query: String) {
         currentGenerationJob = scope.launch {
             try {
-                log("--- New Request ---")
+                log("--- New Request (via QueryOrchestrator) ---")
                 log("Query: '$query'")
 
-                // 1. Generate embedding (Always useful for general knowledge)
-                log("[STEP 1] Generating query embedding...")
-                val queryEmbedding = try {
-                    ollamaClient.generateEmbeddings(MODEL_EMBEDDING, query, maxRetries = 0)
-                } catch (e: Exception) {
-                    log("[STEP 1] Failed to generate embedding: ${e.message}. Proceeding without context.")
-                    emptyList()
-                }
-                log("[STEP 1] Query embedding generated: ${queryEmbedding.size} dimensions")
-
-                // 2. Determine Context based on Mode
-                log("[STEP 2] Determining context mode...")
-                val contextText: String
                 val tabId = _activeTabId.value
                 val activeTab = _tabs.value.find { it.id == tabId }
-
-                if (activeTab?.filePath != null) {
-                    // --- Code Chat Mode (File Tab) ---
-                    log("Mode: Single File (${activeTab.filePath})")
-                    val fileContext =
-                        """
-                        <context_file path="${activeTab.filePath}">
-                        ${_activeFileContent.value}
-                        </context_file>
-                        """.trimIndent()
-
-                    // Add related docs?
-                    val relatedDocs = vectorDb?.search(queryEmbedding, limit = 5) ?: emptyList()
-                    log("Retrieved ${relatedDocs.size} related chunks.")
-
-                    val relatedContext =
-                        relatedDocs.joinToString("\n") {
-                            if (it.filePath != activeTab.filePath) {
-                                """
-                                <related_file path="${it.filePath}">
-                                ${it.content}
-                                </related_file>
-                                """.trimIndent()
-                            } else {
-                                ""
-                            }
-                        }
-
-                    contextText = "$fileContext\n$relatedContext"
-                } else {
-                    // --- Standard Chat Mode ---
-                    log("Mode: Project Search")
-                    val contextDocs = vectorDb?.search(queryEmbedding, limit = 20) ?: emptyList()
-                    log("Retrieved ${contextDocs.size} context chunks.")
-
-                    contextText =
-                        contextDocs.joinToString("\n") {
-                            """
-                            <context_file path="${it.filePath}">
-                            ${it.content}
-                            </context_file>
-                            """.trimIndent()
-                        }
-                }
-
-                log("Context Length: ${contextText.length} chars")
-
-                val tab = _tabs.value.find { it.id == tabId }
-                val messages = tab?.messages ?: emptyList()
-                
-                // Build conversation history from messages
-                val historyStr = messages.takeLast(10).joinToString("\n") { msg ->
-                    if (msg.isUser) "User: ${msg.content}" else "Assistant: ${msg.content}"
-                }
-                log("\n\n history == $historyStr\n")
-                val historySection = if (historyStr.isNotEmpty()) {
-                    """
-                    <history>
-                    $historyStr
-                    </history>
-                    """.trimIndent()
-                } else {
-                    ""
-                }
-
-                // Inject Project Structure for Architecture Context
-                val allFiles = vectorDb?.listFiles()?.sorted() ?: emptyList()
-                var structureStr = if (allFiles.isNotEmpty()) {
-                    val limitedFiles = allFiles.take(800) // limit to avoid massive overflow
-                    val overflow = if (allFiles.size > 800) "... (+${allFiles.size - 800} more)" else ""
-                    """
-                    <project_structure>
-                    ${limitedFiles.joinToString("\n")}
-                    $overflow
-                    </project_structure>
-                    """.trimIndent()
-                } else {
-                    ""
-                }
-
-                // Hive Mind: Smart Injection (Full Context vs Summary)
-                val kgPath = currentWorkspace?.rootPath?.let { path ->
-                    val root = if (path.endsWith("/") || path.endsWith("\\")) path.dropLast(1) else path
-                    "$root/.ai/knowledge_graph.json"
-                }
-
-                if (kgPath != null && com.infinityai.platform.PlatformStorage.exists(kgPath)) {
-                    val kgJson = com.infinityai.platform.PlatformStorage.readText(kgPath)
-                    if (!kgJson.isNullOrBlank()) {
-                        try {
-                            val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
-                            val graph = json.decodeFromString<Map<String, JsonObject>>(kgJson)
-                            // 1. Always inject High-Level Summary (Feature Names)
-                            val featureNames = graph.keys.joinToString(", ")
-                            structureStr += "\n\n<project_features>\nFeatures: $featureNames\n</project_features>"
-                            
-                            // 2. Smart Injection: Check if query mentions a feature keyword
-                            val queryLower = query.lowercase()
-                            val relevantFeatures = graph.filterKeys { feature ->
-                                queryLower.contains(feature.lowercase())
-                            }
-                            
-                            if (relevantFeatures.isNotEmpty()) {
-                                log("Hive Mind: Smart Injecting details for [${relevantFeatures.keys.joinToString()}]")
-                                val relevantJson = json.encodeToString(relevantFeatures)
-                                structureStr += "\n\n<hive_mind_architecture>\n$relevantJson\n</hive_mind_architecture>"
-                            } else {
-                                // Optional: If no feature mentioned, maybe inject top 3? 
-                                // Or rely on summary. For now, let's keep it clean to save tokens.
-                            }
-                        } catch (e: Exception) {
-                           log("Hive Mind: Error parsing Knowledge Graph: ${e.message}")
-                           // Fallback to full injection if small enough (< 10k chars)? 
-                           // For safety/scaling, if parse fails, maybe just skip or inject truncated.
-                        }
-                    }
-                }
-
-                // 3. Explicit File Retrieval (Anti-Hallucination)
-                var explicitContext = ""
-                val indexedFiles = vectorDb?.listFiles() ?: emptyList()
-                val mentionedFiles = indexedFiles.filter { file ->
-                     val fileName = file.replace("\\", "/").split("/").last()
-                     val nameWithoutExt = fileName.substringBeforeLast(".")
-                     // Check: query contains filename OR nameWithoutExtension (case-insensitive)
-                     // "Fruit.kt" or "Fruit"
-                     query.contains(fileName, ignoreCase = true) || 
-                     (nameWithoutExt.length >= 3 && query.contains(nameWithoutExt, ignoreCase = true)) // Min length to avoid matching "is", "in", "do"
-                }
-                
-                if (mentionedFiles.isNotEmpty()) {
-                     val names = mentionedFiles.joinToString { it.replace("\\", "/").split("/").last() }
-                     log("Hive Mind: Explicitly retrieving content for [$names]")
-                     
-                     mentionedFiles.take(3).forEach { path -> // Limit to 3 files to safety
-                         val content = com.infinityai.platform.PlatformStorage.readText(path)
-                         if (!content.isNullOrBlank()) {
-                             val fileName = path.replace("\\", "/").split("/").last()
-                             // Truncate if too huge? 20k chars is ~5k tokens. DeepSeek/Qwen can handle 32k+.
-                             // Let's safe limit to 20k chars per file.
-                             val safeContent = if (content.length > 20000) content.take(20000) + "\n...(truncated)" else content
-                             explicitContext += "\n<explicit_file_context name=\"$fileName\">\n$safeContent\n</explicit_file_context>\n"
-                         }
-                     }
-                }
-
-                val prompt =
-                    """
-                    <system>
-                    You are an expert Senior Software Engineer and coding assistant designed to help with a large codebase.
-                    I will provide you with RELEVANT CODE CONTEXT from the project and the CONVERSATION HISTORY.
-                    
-                    Instructions:
-                    1. ANALYZE the provided <context_file> blocks, <project_structure>, and the User's Query.
-                    2. THINK STEP-BY-STEP. Break down your reasoning logically before providing the final answer.
-                    3. COMPREHENSIVE ANSWER: Provide detailed explanations, not just brief summaries.
-                    4. CITATIONS: When using information from a file, you MUST cite the file name.
-                    5. CODE: If providing code snippets, explain exactly how they work and where they fit.
-                    6. LIMITATIONS: If the context is insufficient, state clearly what is missing and ask for clarification. Do not hallucinate code.
-                    7. FORMATTING: Use Markdown headers, bullet points, and code blocks to make your answer easy to read.
-                    </system>
-
-                    $structureStr
-
-                    $explicitContext
-
-                    <code_context>
-                    $contextText
-                    < 
-                    
-                    $historySection
-                    
-                    <user_query>
-                    $query
-                    </user_query>
-                    """.trimIndent()
-
-                // Tokens Estimate (Roughly 4 chars per token)
-                val estTokens = prompt.length / 4
-                log("Est. Prompt Tokens: ~$estTokens")
-//                log("Prompt Preview: ${prompt.take(100).replace("\n", " ")}...")
-
                 val chatModel = _selectedChatModel.value
                 val contextSize = _contextWindowSize.value
-                
-                // Check if model exists
-                log("[STEP 3.5] Verifying model $chatModel exists...")
-                try {
-                    val installedModels = ollamaClient.getTags()
-                    if (!installedModels.any { it.contains(chatModel.split(":")[0]) }) {
-                        log("CRITICAL: Model $chatModel is NOT installed. Ollama will try to pull it, which may cause a long hang.")
-                        // Optional: You could trigger a download here or abort
-                    } else {
-                        log("Model $chatModel found in installed models.")
-                    }
-                } catch (e: Exception) {
-                    log("Warning: Failed to verify model existence: ${e.message}")
+
+                // Build conversation history from tab messages
+                val messages = activeTab?.messages ?: emptyList()
+                val history = messages.takeLast(10).map { msg ->
+                    ConversationTurn(
+                        role = if (msg.isUser) "user" else "assistant",
+                        content = msg.content
+                    )
                 }
 
-                log("Sending request to Ollama ($chatModel) with ctx=$contextSize...")
-                
-                val options = mapOf(
-                    "num_ctx" to kotlinx.serialization.json.JsonPrimitive(contextSize),
-                    "num_predict" to kotlinx.serialization.json.JsonPrimitive(-1) // -1 = infinite generation (up to context)
+                // Load knowledge graph if available
+                val kgJson = currentWorkspace?.rootPath?.let { path ->
+                    val root = if (path.endsWith("/") || path.endsWith("\\")) path.dropLast(1) else path
+                    val kgPath = "$root/.ai/knowledge_graph.json"
+                    if (PlatformStorage.exists(kgPath)) PlatformStorage.readText(kgPath) else null
+                }
+
+                // Cloud Backend Check
+                if (appConfig.activeBackend == BackendType.OLLAMA) {
+                    // Health check + warmup (keep in ViewModel — these are Ollama-specific wizard operations)
+                    log("[STEP PRE] Verifying Ollama health...")
+                    val ollamaHealthy = try { ollamaClient.checkHealth() } catch (e: Exception) { false }
+                    if (!ollamaHealthy) {
+                        throw Exception("Ollama is not responding. Try: 1) Restart Ollama, 2) Check system resources")
+                    }
+                    log("✓ Ollama health OK")
+
+                    log("[STEP PRE] Warming up model $chatModel...")
+                    try { ollamaClient.warmupModel(chatModel) } catch (e: Exception) {
+                        log("Warmup timed out: ${e.message}")
+                    }
+
+                    // Update OllamaBackend model to match selected chat model
+                    reasoningEngine.switchBackend(ollamaBackend)
+                } else {
+                    log("Using Cloud Backend: ${appConfig.activeBackend} (Skipping Ollama setup)")
+                    // Ensure the correct backend is active (redundant if selectProject did its job, but safe)
+                    when (appConfig.activeBackend) {
+                        BackendType.GITHUB_MODELS -> githubModelsBackend?.let { reasoningEngine.switchBackend(it) }
+                        else -> {
+                            // fallback from copilot chat
+                        }
+                    }
+                }
+
+                // Build QueryContext
+                val queryContext = QueryOrchestrator.QueryContext(
+                    query = query,
+                    mode = if (activeTab?.filePath != null) QueryMode.SINGLE_FILE else QueryMode.PROJECT,
+                    activeFilePath = activeTab?.filePath,
+                    activeFileContent = if (activeTab?.filePath != null) _activeFileContent.value else null,
+                    conversationHistory = history,
+                    indexedFiles = vectorDb?.listFiles()?.sorted() ?: emptyList(),
+                    knowledgeGraphJson = kgJson,
+                    modelName = chatModel,
+                    contextWindowSize = contextSize,
+                    useThinking = chatModel.contains("r1", ignoreCase = true)
                 )
 
-                // Health check before streaming
-                log("[STEP 3.6] Verifying Ollama health...")
-                val ollama_healthy = try {
-                    val health = ollamaClient.checkHealth()
-                    if (health) {
-                        log("✓ Ollama is healthy and responsive")
-                        true
-                    } else {
-                        log("✗ Ollama is not responding to health checks")
-                        false
-                    }
-                } catch (e: Exception) {
-                    log("✗ Health check failed: ${e.message}")
-                    false
-                }
-
-                if (!ollama_healthy) {
-                    throw Exception("Ollama is not responding to health checks. The server may be overloaded or crashed. Try: 1) Restart Ollama, 2) Check system resources, 3) Check network connectivity")
-                }
-
-                // Warmup model - loads it into memory for faster response
-                log("[STEP 3.7] Pre-loading model into memory (this may take 2-5 minutes on first call)...")
-                val modelWarmed = try {
-                    ollamaClient.warmupModel(chatModel)
-                } catch (e: Exception) {
-                    log("Warning: Model warmup timed out or failed: ${e.message}")
-                    false
-                }
-                
-                if (modelWarmed) {
-                    log("✓ Model is loaded and ready")
-                } else {
-                    log("⚠ Model warmup timed out - still loading in background (normal for large models on first load)")
-                    log("Proceeding with inference request - first response may take extra time while model loads...")
-                }
-
-                // Prepare entries for streaming
+                // Add initial empty AI message for streaming
                 val currentTabs = _tabs.value.toMutableList()
                 val index = currentTabs.indexOfFirst { it.id == tabId }
-                
-                // Add initial empty AI message
                 if (index != -1) {
-                     val initialMsg = ChatMessage("", false, com.infinityai.platform.PlatformStorage.getCurrentTimeMillis())
-                     val updatedMsgs = currentTabs[index].messages + initialMsg
-                     currentTabs[index] = currentTabs[index].copy(messages = updatedMsgs)
-                     _tabs.value = currentTabs
+                    val initialMsg = ChatMessage("", false, PlatformStorage.getCurrentTimeMillis())
+                    val updatedMsgs = currentTabs[index].messages + initialMsg
+                    currentTabs[index] = currentTabs[index].copy(messages = updatedMsgs)
+                    _tabs.value = currentTabs
                 }
 
-                // Stream response
-                var isFirstChunk = true
+                // Execute pipeline via QueryOrchestrator
                 var accumulatedThinking = ""
                 var accumulatedResponse = ""
-                
-                // Only request thinking for reasoning models
-                val useThinking = chatModel.contains("r1", ignoreCase = true)
-                
-                log("[STEP 4.1] Calling generateStream...")
-                try {
-                    withTimeout(420000L) { // 7-minute timeout: warmup (240s) + retries (30+60+60 = 150s)
-                        ollamaClient.generateStream(chatModel, prompt, useThinking, null, options).collect { res ->
-                            if (isFirstChunk) {
-                                log("Stream started.")
-                                isFirstChunk = false
-                            }
-                            
-                            val thinkingPart = res.thinking ?: ""
-                            val responsePart = res.response ?: ""
-                            
-                            if (thinkingPart.isNotEmpty()) {
-                                 log("Rx Thinking chunk: ${thinkingPart.length} chars")
-                                 accumulatedThinking += thinkingPart
-                            }
-                            
-                            accumulatedResponse += responsePart
-                            log("[CHUNK] Received: thinking=${thinkingPart.length}, response=${responsePart.length}, total=${accumulatedResponse.length}")
-                            
-                            // Reconstruct content with standard format for UI parsing
-                            val displayContent = if (accumulatedThinking.isNotEmpty()) {
-                                "<think>$accumulatedThinking</think>\n$accumulatedResponse"
-                            } else {
-                                accumulatedResponse
-                            }
-                            
-                            // Update the last message (which is the AI response we just added)
-                            val liveTabs = _tabs.value.toMutableList()
-                            val liveIndex = liveTabs.indexOfFirst { it.id == tabId }
-                            if (liveIndex != -1) {
-                                val msgs = liveTabs[liveIndex].messages.toMutableList()
-                                if (msgs.isNotEmpty() && !msgs.last().isUser) {
-                                    msgs[msgs.lastIndex] = msgs.last().copy(content = displayContent)
-                                    liveTabs[liveIndex] = liveTabs[liveIndex].copy(messages = msgs)
-                                    log("[UI UPDATE] Updating state with ${displayContent.length} chars")
-                                    _tabs.value = liveTabs
-                                }
+                var isFirstChunk = true
+                var tokenUsagePrompt: Int? = null
+                var tokenUsageCompletion: Int? = null
+                var tokenUsageTotal: Int? = null
+
+                withTimeout(420000L) {
+                    queryOrchestrator.execute(
+                        context = queryContext,
+                        vectorSearch = { embedding, limit ->
+                            val docs = vectorDb?.search(embedding, limit) ?: emptyList()
+                            docs.map { HybridRetriever.ScoredDocument(it.filePath, it.content, 1.0, "embedding") }
+                        },
+                        fileReader = { path -> PlatformStorage.readText(path) },
+                        logger = { msg -> log(msg) }
+                    ).collect { chunk ->
+                        if (isFirstChunk) {
+                            log("Stream started.")
+                            isFirstChunk = false
+                        }
+
+                        // Capture token usage from final chunk
+                        if (chunk.promptTokens != null) tokenUsagePrompt = chunk.promptTokens
+                        if (chunk.completionTokens != null) tokenUsageCompletion = chunk.completionTokens
+                        if (chunk.totalTokens != null) tokenUsageTotal = chunk.totalTokens
+
+                        val thinkingPart = chunk.thinking ?: ""
+                        if (thinkingPart.isNotEmpty()) accumulatedThinking += thinkingPart
+                        accumulatedResponse += chunk.content
+
+                        // Reconstruct display content
+                        val displayContent = if (accumulatedThinking.isNotEmpty()) {
+                            "<think>$accumulatedThinking</think>\n$accumulatedResponse"
+                        } else {
+                            accumulatedResponse
+                        }
+
+                        // Update UI
+                        val liveTabs = _tabs.value.toMutableList()
+                        val liveIndex = liveTabs.indexOfFirst { it.id == tabId }
+                        if (liveIndex != -1) {
+                            val msgs = liveTabs[liveIndex].messages.toMutableList()
+                            if (msgs.isNotEmpty() && !msgs.last().isUser) {
+                                msgs[msgs.lastIndex] = msgs.last().copy(content = displayContent)
+                                liveTabs[liveIndex] = liveTabs[liveIndex].copy(messages = msgs)
+                                _tabs.value = liveTabs
                             }
                         }
                     }
-                } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
-                    log("ERROR: Request timed out after 7 minutes. Ollama is taking too long to respond.")
-                    throw Exception("Ollama timeout (420s). The model is unresponsive or taking too long. Possible solutions: 1) Restart Ollama service, 2) Check system RAM/GPU memory (model might not fit), 3) Use a smaller model (e.g., 7B instead of 14B), 4) Reduce context window size, 5) Check for CPU/GPU throttling or thermal issues")
                 }
-                log("Stream completed. Thinking: ${accumulatedThinking.length}, Response: ${accumulatedResponse.length}")
-                
+
+                // Log token usage
+                val tokenLog = buildString {
+                    append("Stream completed. Thinking: ${accumulatedThinking.length}, Response: ${accumulatedResponse.length}")
+                    if (tokenUsagePrompt != null || tokenUsageCompletion != null) {
+                        append(" | Tokens — Input: ${tokenUsagePrompt ?: "?"}, Output: ${tokenUsageCompletion ?: "?"}, Total: ${tokenUsageTotal ?: "?"}")
+                    }
+                }
+                log(tokenLog)
+
+                // RESCUE: If the model put everything in "thinking" (common with DeepSeek via Ollama if </think> is missed),
+                // we treat the thinking content as the response so the user actually sees it.
+                if (accumulatedResponse.isBlank() && accumulatedThinking.isNotBlank()) {
+                    log("DeepSeek Rescue: Detected empty response with content in thinking. Unwrapping...")
+                    val liveTabs = _tabs.value.toMutableList()
+                    val liveIndex = liveTabs.indexOfFirst { it.id == tabId }
+                    if (liveIndex != -1) {
+                        val msgs = liveTabs[liveIndex].messages.toMutableList()
+                        if (msgs.isNotEmpty() && !msgs.last().isUser) {
+                            // Strip tags effectively by just using the raw proper content
+                            // We prepend a small notice or just let it be raw.
+                            // Let's just show it raw to be least intrusive.
+                            msgs[msgs.lastIndex] = msgs.last().copy(content = accumulatedThinking)
+                            liveTabs[liveIndex] = liveTabs[liveIndex].copy(messages = msgs)
+                            _tabs.value = liveTabs
+                        }
+                    }
+                    // Populate accumulatedResponse so the error check below passes
+                    accumulatedResponse = " (rescued) " 
+                }
 
                 if (accumulatedResponse.isBlank() && accumulatedThinking.isBlank()) {
-                     // Fallback for empty response
-                     val errorMsg = "⚠️ No response received from Ollama. The model might be failing or the context is too large."
-                     val liveTabs = _tabs.value.toMutableList()
-                     val liveIndex = liveTabs.indexOfFirst { it.id == tabId }
-                     if (liveIndex != -1) {
+                    val errorMsg = "No response received. The model might be failing or the context is too large."
+                    val liveTabs = _tabs.value.toMutableList()
+                    val liveIndex = liveTabs.indexOfFirst { it.id == tabId }
+                    if (liveIndex != -1) {
                         val msgs = liveTabs[liveIndex].messages.toMutableList()
                         if (msgs.isNotEmpty() && !msgs.last().isUser) {
                             msgs[msgs.lastIndex] = msgs.last().copy(content = errorMsg)
@@ -1475,13 +1476,12 @@ class WizardViewModel {
                         }
                     }
                 }
-                
-                // Persist state
-                saveChats()
 
+                saveChats()
                 log("Response complete (${accumulatedResponse.length} chars).")
+            } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+                log("ERROR: Request timed out after 7 minutes.")
             } catch (e: Exception) {
-                // handle error
                 log("Error generating response: ${e.stackTraceToString()}")
             } finally {
                 _isAnswerLoading.value = false

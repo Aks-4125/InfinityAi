@@ -67,6 +67,8 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -437,7 +439,26 @@ fun ChatScreenContent(
                     Spacer(Modifier.height(8.dp))
 
                     // Debug Logs
-                    Text(AppStrings.Label.CONSOLE, style = GlassTypography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) // button -> labelLarge
+                    val clipboardManager = LocalClipboardManager.current
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(AppStrings.Label.CONSOLE, style = GlassTypography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            text = AppStrings.Action.COPY,
+                            style = GlassTypography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .clickable {
+                                    val consoleText = debugLogs.takeLast(20).reversed().joinToString("\n")
+                                    clipboardManager.setText(AnnotatedString(consoleText))
+                                }
+                                .padding(4.dp)
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
                     LazyColumn(modifier = Modifier.height(150.dp).fillMaxWidth()) {
                         items(debugLogs.takeLast(20).reversed()) { log ->
                             Text(
@@ -700,7 +721,7 @@ fun ChatScreenPreview() {
         onCloseTab = {},
         onOpenNewTab = {},
         onSubmitQuery = {},
-        availableModels = listOf("deepseek-r1:14b", "deepseek-r1:7b"),
+        availableModels = listOf("deepseek-r1:14b", "deepseek-r1:8b"),
         selectedModel = "deepseek-r1:14b",
         contextSize = 2048,
         onModelChange = {},

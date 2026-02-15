@@ -11,7 +11,7 @@ local.properties
 
 # Project exclude paths
 /composeApp/build/
-/composeApp/build/classes/kotlin/desktop/main/
+/reasoning-core/build/
 
 # AI Artifacts
 .ai/

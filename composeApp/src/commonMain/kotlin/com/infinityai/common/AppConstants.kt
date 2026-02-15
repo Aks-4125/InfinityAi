@@ -19,7 +19,7 @@ object AppConstants {
         val CONFIG = setOf("json", "toml", "properties", "conf", "yaml", "yml")
         
         // Combined set for indexing and hive mind
-        val ALL_INDEXABLE = KOTLIN + JAVA /*+ ANDROID*/ + IOS + PYTHON /*+ WEB*/ + CROSS_PLATFORM /*+ NATIVE*/ /*+ CONFIG*/
+        val ALL_INDEXABLE = KOTLIN + JAVA + ANDROID + IOS + PYTHON /*+ WEB*/ + CROSS_PLATFORM /*+ NATIVE*/ /*+ CONFIG*/
     }
 
     // Timeouts

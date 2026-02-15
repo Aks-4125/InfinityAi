@@ -34,6 +34,9 @@ kotlin {
                 // Serialization
                 implementation(libs.kotlinx.serialization.json)
 
+                // Reasoning Core Module
+                implementation(project(":reasoning-core"))
+
                 // Lottie (Compottie - KMP compatible)
                 implementation("io.github.alexzhirkevich:compottie:1.1.2")
             }

@@ -2,6 +2,8 @@ package com.infinityai.backend.indexing
 
 import com.infinityai.backend.OllamaClient
 import com.infinityai.platform.PlatformStorage
+import com.infinityai.reasoning.EmbeddingProvider
+import com.infinityai.retrieval.KeywordIndex
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.launch
@@ -23,9 +25,13 @@ class IndexingService(
     private val ollamaClient: OllamaClient,
     private val vectorDb: VectorDatabase,
     private val embeddingModel: String,
-    private val chatModel: String = "qwen2.5-coder:7b", // Default or passed
+    private val chatModel: String,
     private val projectRoot: String? = null,
     private val logger: (String) -> Unit = {},
+    /** Optional: use the reasoning-core EmbeddingProvider instead of direct OllamaClient calls. */
+    private val embeddingProvider: EmbeddingProvider? = null,
+    /** Optional: build a keyword index during indexing for hybrid retrieval. */
+    private val keywordIndex: KeywordIndex? = null
 ) {
     private val fileWalker = FileWalker()
 
@@ -86,8 +92,8 @@ class IndexingService(
 
                                 for ((index, chunk) in chunks.withIndex()) {
                                     try {
-                                        // Generate embedding
-                                        val embedding = ollamaClient.generateEmbeddings(embeddingModel, chunk, maxRetries = 2) // Reduced retries for fail-fast
+                                        // Generate embedding via EmbeddingProvider or fallback to OllamaClient
+                                        val embedding = generateEmbeddingForChunk(chunk)
                                         if (embedding.isNotEmpty()) {
                                             val doc =
                                                 VectorDocument(
@@ -97,7 +103,6 @@ class IndexingService(
                                                     embedding = embedding,
                                                     lastModified = PlatformStorage.getLastModified(file.path)
                                                 )
-                                            // vectorDb.add == thread safe? check later
                                             mutex.withLock {
                                                 vectorDb.add(doc)
                                             }
@@ -123,6 +128,19 @@ class IndexingService(
 
                 vectorDb.save()
                 logger("Indexing completed. Saved ${vectorDb.count()} docs to DB.")
+
+                // Build keyword index if available
+                if (keywordIndex != null) {
+                    logger("Building keyword index...")
+                    val allDocs = vectorDb.listFiles()
+                    allDocs.forEach { filePath ->
+                        val content = PlatformStorage.readText(filePath)
+                        if (!content.isNullOrBlank()) {
+                            keywordIndex.index(filePath, content)
+                        }
+                    }
+                    logger("Keyword index built: ${allDocs.size} files")
+                }
 
                 // Hive Mind: Generate Knowledge Graph
                 logger("Generating Code Anchors (Knowledge Graph)...")
@@ -167,7 +185,7 @@ class IndexingService(
             val chunks = TextChunker.chunk(content)
             for ((index, chunk) in chunks.withIndex()) {
                 try {
-                    val embedding = ollamaClient.generateEmbeddings(embeddingModel, chunk, maxRetries = 2)
+                    val embedding = generateEmbeddingForChunk(chunk)
                     if (embedding.isNotEmpty()) {
                         val doc = VectorDocument(
                             id = "${path}#$index",
@@ -218,6 +236,23 @@ class IndexingService(
             logger("Updated Knowledge Graph at $kgPath")
         } catch (e: Exception) {
             logger("Failed to regenerate Knowledge Graph: ${e.message}")
+        }
+    }
+
+    /**
+     * Generate embedding for a text chunk.
+     * Uses EmbeddingProvider if available, falls back to direct OllamaClient call.
+     */
+    private suspend fun generateEmbeddingForChunk(chunk: String): List<Double> {
+        return if (embeddingProvider != null) {
+            try {
+                embeddingProvider.generateEmbedding(chunk).map { it.toDouble() }
+            } catch (e: Exception) {
+                logger("EmbeddingProvider failed, falling back to OllamaClient: ${e.message}")
+                ollamaClient.generateEmbeddings(embeddingModel, chunk, maxRetries = 2)
+            }
+        } else {
+            ollamaClient.generateEmbeddings(embeddingModel, chunk, maxRetries = 2)
         }
     }
 }

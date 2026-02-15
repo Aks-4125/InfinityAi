@@ -49,7 +49,38 @@ A **privacy-first, fully offline AI coding assistant** that runs entirely on you
 
 ---
 
-## 4. Models Used
+## 4. Backend Options
+
+InfinityAi supports **multiple AI backends** for flexibility:
+
+| Backend | Type | Status | Requirements |
+|---|---|---|---|
+| **Ollama** | Local | ✅ Production | Ollama installed locally |
+| **GitHub Models** | Cloud | ✅ Production | GitHub PAT with appropriate permissions |
+| **GitHub Copilot** | Cloud | 🚧 Under Development | GitHub Copilot subscription |
+
+### Why Multiple Backends?
+
+- **Ollama (Default):** 100% offline, maximum privacy, zero cost after setup
+- **GitHub Models:** Access to powerful cloud models (GPT-4o, Llama 3.1) via GitHub's free tier
+- **Copilot:** Leverage your existing GitHub Copilot subscription (coming soon)
+
+### Configuration
+
+Backends are configured via a `.ai/config.yaml` file in your project root:
+
+```yaml
+backend: github-models  # or "ollama" or "copilot"
+github_token: github_pat_YOUR_TOKEN_HERE
+cloud_model: gpt-4o
+secure_mode: true
+```
+
+**Note:** Even when using cloud backends for chat, embeddings are still generated locally for privacy.
+
+---
+
+## 5. Models Used
 
 | Model | Purpose | License | Commercial Use? | Link |
 |---|---|---|---|---|
@@ -150,6 +181,7 @@ Added a `THIRD_PARTY_LICENSES.md` file in the app bundle containing:
 ### 📝 Rich Markdown Rendering
 - Syntax-highlighted **code blocks** with copy-to-clipboard
 - Collapsible sections, inline formatting (bold, italic, code), and bullet points
+- **Multi-line text selection** — Select and copy multi-line text from AI responses
 
 ### 🔄 Multi-Model Selection
 - Choose from **4 models**: Qwen2.5-Coder (7B/14B) or DeepSeek-R1 (7B/14B)
