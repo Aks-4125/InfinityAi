@@ -29,5 +29,17 @@ data class QueryMetrics(
     /** Error message if query failed. */
     val errorMessage: String? = null,
     /** Timestamp. */
-    val timestampMs: Long = 0
+    val timestampMs: Long = 0,
+
+    // ── Query Planning metrics ──
+    /** Classified query type (e.g. "BUG_INVESTIGATION"). */
+    val queryType: String? = null,
+    /** Classification confidence (0.0-1.0). */
+    val queryConfidence: Double? = null,
+    /** Retrieval strategy used (e.g. "HYBRID_KEYWORD_HEAVY"). */
+    val retrievalStrategy: String? = null,
+    /** Number of cascading fallbacks triggered. */
+    val fallbacksUsed: Int = 0,
+    /** Number of entities (files, symbols) extracted from the query. */
+    val entitiesExtracted: Int = 0
 )

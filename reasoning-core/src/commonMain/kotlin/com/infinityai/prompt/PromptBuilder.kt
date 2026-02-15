@@ -1,5 +1,7 @@
 package com.infinityai.prompt
 
+import com.infinityai.orchestration.QueryPlan
+
 /**
  * Fluent builder for assembling a StructuredPrompt incrementally.
  */
@@ -47,6 +49,16 @@ class PromptBuilder {
     fun mode(mode: QueryMode) = apply { this.metadata = this.metadata.copy(mode = mode) }
 
     fun modelName(name: String) = apply { this.metadata = this.metadata.copy(modelName = name) }
+
+    /**
+     * Inject query plan metadata so PromptRenderer can adapt the system prompt.
+     */
+    fun queryPlan(plan: QueryPlan) = apply {
+        this.metadata = this.metadata.copy(
+            queryType = plan.primaryType.name,
+            isFollowUp = plan.isFollowUp
+        )
+    }
 
     fun build(): StructuredPrompt = StructuredPrompt(
         query = query,

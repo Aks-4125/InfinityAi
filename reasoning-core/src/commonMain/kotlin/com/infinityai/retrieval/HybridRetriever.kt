@@ -33,12 +33,17 @@ class HybridRetriever(
      *
      * @param query The user's natural language query
      * @param embeddingResults Pre-computed embedding results from VectorDatabase (passed in to avoid circular dep)
+     * @param config Dynamic retrieval configuration. Defaults to the constructor-provided config.
      * @return Ranked list of files with fused scores
      */
     fun retrieve(
         query: String,
-        embeddingResults: List<ScoredDocument>
+        embeddingResults: List<ScoredDocument>,
+        config: RetrievalConfig = this.config
     ): List<RankedFile> {
+        // Short-circuit: no retrieval needed (NONE strategy)
+        if (config.topK == 0) return emptyList()
+
         // 1. Normalize embedding scores to [0, 1]
         val embeddingScores = normalizeScores(embeddingResults.associate { it.filePath to it.score })
 

@@ -10,6 +10,8 @@ sealed class MdBlock {
     data class Bullet(val text: String) : MdBlock()
 
     data class Divider(val title: String? = null) : MdBlock()
+
+    data class Table(val headers: List<String>, val rows: List<List<String>>) : MdBlock()
 }
 
 /**
@@ -20,7 +22,7 @@ object MarkdownParser {
     fun parse(text: String): List<MdBlock> {
         val blocks = mutableListOf<MdBlock>()
         val lines = text.lines()
-        val lineIterator = lines.iterator()
+        var i = 0
 
         var currentParagraphBuffer = StringBuilder()
 
@@ -31,8 +33,8 @@ object MarkdownParser {
             }
         }
 
-        while (lineIterator.hasNext()) {
-            val line = lineIterator.next()
+        while (i < lines.size) {
+            val line = lines[i]
             val trimmed = line.trim()
 
             when {
@@ -41,17 +43,16 @@ object MarkdownParser {
                     flushParagraph()
                     val language = trimmed.removePrefix("```").trim().takeIf { it.isNotEmpty() }
                     val codeContent = StringBuilder()
-                    var codeBlockClosed = false
-
-                    while (lineIterator.hasNext()) {
-                        val codeLine = lineIterator.next()
+                    i++ // Move past start marker
+                    
+                    while (i < lines.size) {
+                        val codeLine = lines[i]
                         if (codeLine.trim().startsWith("```")) {
-                            codeBlockClosed = true
                             break
                         }
                         codeContent.append(codeLine).append("\n")
+                        i++
                     }
-
                     blocks.add(MdBlock.CodeBlock(codeContent.toString().trimEnd(), language))
                 }
 
@@ -60,15 +61,7 @@ object MarkdownParser {
                     flushParagraph()
                     val level = trimmed.takeWhile { it == '#' }.length
                     val headerText = trimmed.drop(level).trim()
-                    if (level in 1..6 && headerText.isNotEmpty()) {
-                        blocks.add(MdBlock.Header(level, headerText))
-                    } else {
-                        // Not a valid header (e.g. ########), treat as text
-                        // Although for simplicity, let's just treat anything starting with # as header if structured nicely,
-                        // but specification says "Detect headers using #, ##, ### syntax".
-                        // Use permissive parsing.
-                        blocks.add(MdBlock.Header(level.coerceAtMost(6), headerText))
-                    }
+                    blocks.add(MdBlock.Header(level.coerceIn(1, 6), headerText))
                 }
 
                 // Bullet
@@ -78,19 +71,62 @@ object MarkdownParser {
                     blocks.add(MdBlock.Bullet(bulletText))
                 }
 
-                // Horizontal Rule / Divider (--- or ***)
+                // Horizontal Rule / Divider
                 (trimmed.all { it == '-' } && trimmed.length >= 3) || (trimmed.all { it == '*' } && trimmed.length >= 3) -> {
                     flushParagraph()
                     blocks.add(MdBlock.Divider(null))
                 }
 
+                // Table Start (starts with |)
+                trimmed.startsWith("|") -> {
+                    flushParagraph()
+                    val tableLines = mutableListOf<String>()
+                    
+                    // Consume contiguous lines starting with |
+                    while (i < lines.size && lines[i].trim().startsWith("|")) {
+                        tableLines.add(lines[i].trim())
+                        i++
+                    }
+                    
+                    // Parse table structure
+                    // Need at least header, separator, and one row theoretically, but let's be lenient
+                    if (tableLines.size >= 2) {
+                        val headerRow = tableLines[0]
+                        val separatorRow = tableLines[1]
+                        
+                        // Basic validation: separator should contain dashes
+                        if (separatorRow.contains("-")) {
+                            val headers = parseTableRow(headerRow)
+                            val rows = tableLines.drop(2).map { parseTableRow(it) }
+                            blocks.add(MdBlock.Table(headers, rows))
+                        } else {
+                            // Valid-looking start but invalid separator? Treat as paragraph lines
+                            tableLines.forEach { 
+                                if (currentParagraphBuffer.isNotEmpty()) currentParagraphBuffer.append(" ")
+                                currentParagraphBuffer.append(it)
+                            }
+                        }
+                    } else {
+                         // Not enough lines for a table, treat as text
+                         tableLines.forEach { 
+                            if (currentParagraphBuffer.isNotEmpty()) currentParagraphBuffer.append(" ")
+                            currentParagraphBuffer.append(it)
+                        }
+                    }
+                    // Decrement i because the outer loop increments (wait, we control i manually)
+                    // We incremented i in the inner loop until it didn't match. 
+                    // So i is currently at the first NON-table line. 
+                    // We should decrement by 1 so the main loop processes this non-table line?
+                    // Actually, let's just continue carefully.
+                    i-- // Step back one so the main loop i++ picks up the non-matching line correctly
+                }
+
                 // Empty Line
                 trimmed.isEmpty() -> {
                     flushParagraph()
-                    // Do not add empty paragraphs
                 }
 
-                // Normal Text (Paragraph)
+                // Normal Text
                 else -> {
                     if (currentParagraphBuffer.isNotEmpty()) {
                         currentParagraphBuffer.append(" ")
@@ -98,10 +134,15 @@ object MarkdownParser {
                     currentParagraphBuffer.append(trimmed)
                 }
             }
+            i++
         }
 
-        flushParagraph() // Flush remaining text
-
+        flushParagraph()
         return blocks
+    }
+
+    private fun parseTableRow(row: String): List<String> {
+        // Remove leading/trailing pipes and split
+        return row.trim().trim('|').split('|').map { it.trim() }
     }
 }

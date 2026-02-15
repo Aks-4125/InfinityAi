@@ -146,6 +146,7 @@ Added a `THIRD_PARTY_LICENSES.md` file in the app bundle containing:
 | **Internet** | Not needed after setup | Always required |
 | **Enterprise Ready** | Air-gapped compatible | Requires internet access |
 | **Customization** | Choose your own model (easy to upgrade model in future) | Locked to provider's model |
+| **Query Intelligence** | 12-type classifier with dynamic retrieval strategies | Generic one-size-fits-all retrieval |
 
 ---
 
@@ -154,7 +155,15 @@ Added a `THIRD_PARTY_LICENSES.md` file in the app bundle containing:
 ### 🔍 RAG-Powered Code Understanding
 - Indexes your entire codebase into a **local vector database** using embeddings
 - AI answers are **context-aware** — grounded in your actual code, not just general knowledge
-- Retrieval-Augmented Generation ensures accurate, project-specific responses
+- Retrieval-Augmented Generation with **dynamic retrieval strategies** per query type
+
+### 🎯 Intelligent Query Planning
+- **12+ query types** (bug investigation, documentation, architecture, refactoring, deep dive, etc.)
+- **Confidence-scored classification** — dynamic strategy selection based on query intent
+- **Entity extraction** — automatically detects file names, symbols, and error patterns in queries
+- **Conversation-aware** — detects follow-up questions and maintains context across turns
+- **Off-topic detection** — skips codebase retrieval for general questions, saving latency
+- **Cascading fallback** — tries multiple retrieval strategies for ambiguous queries
 
 ### 🧠 Hive Mind (Knowledge Graph)
 - Auto-generates an **architectural map** of your project (classes, functions, dependencies)

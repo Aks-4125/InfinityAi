@@ -66,12 +66,46 @@ class QueryOrchestrator(
     ): Flow<ReasoningChunk> {
         logger("--- QueryOrchestrator Start ---")
 
-        // 1. Classify query
-        val queryType = queryPlanner.classify(context.query)
-        val retrievalLimit = queryPlanner.suggestRetrievalLimit(queryType)
-        logger("[PLAN] QueryType=$queryType, RetrievalLimit=$retrievalLimit")
+        // 1. Plan: classify query, select strategy, extract entities
+        val queryPlan = queryPlanner.plan(
+            query = context.query,
+            activeFilePath = context.activeFilePath,
+            indexedFiles = context.indexedFiles,
+            conversationHistory = context.conversationHistory
+        )
+        val retrievalConfig = RetrievalStrategySelector.getConfigForStrategy(queryPlan.retrievalStrategy)
+        logger("[PLAN] Type=${queryPlan.primaryType} (${"%.2f".format(queryPlan.confidence)}), " +
+                "Strategy=${queryPlan.retrievalStrategy}, FollowUp=${queryPlan.isFollowUp}")
+        if (queryPlan.secondaryTypes.isNotEmpty()) {
+            logger("[PLAN] Secondary types: ${queryPlan.secondaryTypes}")
+        }
+        if (queryPlan.extractedEntities.mentionedSymbols.isNotEmpty()) {
+            logger("[PLAN] Symbols: ${queryPlan.extractedEntities.mentionedSymbols}")
+        }
 
-        // 2. Generate query embedding
+        // 2. Short-circuit: skip retrieval for OFF_TOPIC / NONE strategy
+        if (queryPlan.retrievalStrategy == RetrievalStrategy.NONE) {
+            logger("[PLAN] No retrieval needed — pure LLM response")
+            val prompt = PromptBuilder()
+                .query(context.query)
+                .mode(context.mode)
+                .modelName(context.modelName)
+                .queryPlan(queryPlan)
+                .conversationHistory(context.conversationHistory.takeLast(10))
+                .build()
+            val renderedPrompt = PromptRenderer.render(prompt)
+            val estTokens = budgetManager.estimateTokens(renderedPrompt)
+            logger("[STEP 3] Prompt built (no retrieval): ~$estTokens tokens")
+
+            val options = GenerationOptions(
+                contextWindowSize = context.contextWindowSize,
+                temperature = 0.7,
+                useThinking = context.useThinking
+            )
+            return reasoningEngine.generate(prompt, options)
+        }
+
+        // 3. Generate query embedding
         logger("[STEP 1] Generating query embedding...")
         val queryEmbedding = try {
             embeddingProvider.generateEmbedding(context.query)
@@ -81,24 +115,45 @@ class QueryOrchestrator(
         }
         logger("[STEP 1] Embedding: ${queryEmbedding.size} dimensions")
 
-        // 3. Retrieve context via hybrid retrieval
-        logger("[STEP 2] Hybrid retrieval...")
+        // 4. Retrieve context via hybrid retrieval (with dynamic config)
+        logger("[STEP 2] Hybrid retrieval (strategy=${queryPlan.retrievalStrategy})...")
         val embeddingResults = if (queryEmbedding.isNotEmpty()) {
-            vectorSearch(queryEmbedding, retrievalLimit)
+            vectorSearch(queryEmbedding, retrievalConfig.topK)
         } else {
             emptyList()
         }
-        val rankedFiles = hybridRetriever.retrieve(context.query, embeddingResults)
+
+        // Cascading fallback for low-confidence queries
+        val rankedFiles = if (queryPlan.retrievalStrategy == RetrievalStrategy.CASCADING) {
+            var results = hybridRetriever.retrieve(context.query, embeddingResults, retrievalConfig)
+
+            if (results.size < 3) {
+                logger("[FALLBACK] Hybrid returned ${results.size} results. Trying keyword-only...")
+                val keywordConfig = RetrievalStrategySelector.getConfigForStrategy(RetrievalStrategy.KEYWORD_ONLY)
+                results = hybridRetriever.retrieve(context.query, embeddingResults, keywordConfig)
+            }
+
+            if (results.isEmpty()) {
+                logger("[FALLBACK] Keyword-only returned 0 results. Trying embedding-only...")
+                val embeddingConfig = RetrievalStrategySelector.getConfigForStrategy(RetrievalStrategy.EMBEDDING_ONLY)
+                results = hybridRetriever.retrieve(context.query, embeddingResults, embeddingConfig)
+            }
+
+            results
+        } else {
+            hybridRetriever.retrieve(context.query, embeddingResults, retrievalConfig)
+        }
         logger("[STEP 2] Retrieved ${rankedFiles.size} files")
 
-        // 4. Build structured prompt
+        // 5. Build structured prompt
         logger("[STEP 3] Building structured prompt...")
-        val budgets = budgetManager.allocateBudgets()
+        val budgets = budgetManager.allocateBudgets(queryPlan.contextBudgetProfile)
 
         val builder = PromptBuilder()
             .query(context.query)
             .mode(context.mode)
             .modelName(context.modelName)
+            .queryPlan(queryPlan)  // Thread plan into prompt metadata
         logger("model = ${context.modelName}")
 
         // Add ranked files (within budget)

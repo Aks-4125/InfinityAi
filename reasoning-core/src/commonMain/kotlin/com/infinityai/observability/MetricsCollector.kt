@@ -51,7 +51,10 @@ class MetricsCollector(
                 "generation=${m.generationLatencyMs}ms | " +
                 "tokens≈${m.estimatedPromptTokens} | " +
                 "files=${m.retrievedFileCount} | " +
-                "success=${m.success}")
+                "success=${m.success}" +
+                (m.queryType?.let { " | type=$it" } ?: "") +
+                (m.retrievalStrategy?.let { " | strategy=$it" } ?: "") +
+                (if (m.fallbacksUsed > 0) " | fallbacks=${m.fallbacksUsed}" else ""))
     }
 
     data class AggregateStats(

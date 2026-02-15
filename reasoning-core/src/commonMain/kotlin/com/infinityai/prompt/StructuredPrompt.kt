@@ -47,7 +47,11 @@ data class ConversationTurn(
 data class PromptMetadata(
     val mode: QueryMode = QueryMode.PROJECT,
     val modelName: String = "",
-    val contextWindowSize: Int = 32768
+    val contextWindowSize: Int = 32768,
+    /** Query type name for system prompt adaptation (e.g. "BUG_INVESTIGATION"). Null = generic. */
+    val queryType: String? = null,
+    /** Whether this is a follow-up query referencing prior conversation context. */
+    val isFollowUp: Boolean = false
 )
 
 /** Query modes matching the existing app behavior. */

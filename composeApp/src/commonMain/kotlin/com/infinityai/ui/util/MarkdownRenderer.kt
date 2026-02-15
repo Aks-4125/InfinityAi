@@ -37,8 +37,11 @@ import com.infinityai.ui.util.MdBlock.Bullet
 import com.infinityai.ui.util.MdBlock.CodeBlock
 import com.infinityai.ui.util.MdBlock.Divider
 import com.infinityai.ui.util.MdBlock.Header
-import com.infinityai.ui.util.MdBlock.Paragraph
+import com.infinityai.ui.util.MdBlock.Table
 import com.infinityai.ui.theme.GlassTypography
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.BorderStroke
 
 @Composable
 fun MarkdownDisplay(
@@ -179,15 +182,16 @@ private fun RenderBlock(block: MdBlock) {
             // Just render text
             Text(block.text, style = GlassTypography.titleLarge, color = MaterialTheme.colorScheme.onSurface) // h6 -> titleLarge
         }
-        is Paragraph -> RenderParagraph(block)
+        is MdBlock.Paragraph -> RenderParagraph(block)
         is CodeBlock -> RenderCodeBlock(block)
         is Bullet -> RenderBullet(block)
-        is Divider -> HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.2f)) // Divider -> HorizontalDivider
+        is Divider -> HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.2f))
+        is Table -> RenderTable(block)
     }
 }
 
 @Composable
-private fun RenderParagraph(block: Paragraph) {
+private fun RenderParagraph(block: MdBlock.Paragraph) {
     val codeBackgroundColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
     val codeTextColor = MaterialTheme.colorScheme.onSurfaceVariant
     
@@ -276,6 +280,76 @@ private fun RenderBullet(block: Bullet) {
         }
         
         Text(text = styledText, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+    }
+}
+
+@Composable
+private fun RenderTable(block: Table) {
+    val scrollState = rememberScrollState()
+    val borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+    val codeBackgroundColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+    val codeTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+
+    androidx.compose.material3.Surface(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.3f),
+        border = BorderStroke(1.dp, borderColor)
+    ) {
+        Column(
+            modifier = Modifier
+                .horizontalScroll(scrollState)
+                .padding(4.dp)
+        ) {
+            // Header Row
+            Row(
+                modifier = Modifier
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f))
+                    .padding(vertical = 8.dp)
+            ) {
+                block.headers.forEach { header ->
+                    val styled = remember(header, codeBackgroundColor, codeTextColor) {
+                        parseInlineFormatting(header, codeBackgroundColor, codeTextColor)
+                    }
+                    Text(
+                        text = styled,
+                        style = GlassTypography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier
+                            .widthIn(min = 120.dp)
+                            .padding(horizontal = 8.dp)
+                    )
+                }
+            }
+
+            HorizontalDivider(color = borderColor)
+
+            // Data Rows
+            block.rows.forEachIndexed { index, row ->
+                val rowColor = if (index % 2 == 0) Color.Transparent else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.1f)
+
+                Row(
+                    modifier = Modifier
+                        .background(rowColor)
+                        .padding(vertical = 8.dp)
+                ) {
+                    block.headers.indices.forEach { colIndex ->
+                        val cellText = row.getOrElse(colIndex) { "" }
+                        val styled = remember(cellText, codeBackgroundColor, codeTextColor) {
+                            parseInlineFormatting(cellText, codeBackgroundColor, codeTextColor)
+                        }
+                        Text(
+                            text = styled,
+                            style = GlassTypography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier
+                                .widthIn(min = 120.dp)
+                                .padding(horizontal = 8.dp)
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 

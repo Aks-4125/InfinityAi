@@ -3,6 +3,9 @@ package com.infinityai.orchestration
 /**
  * Manages token budgets for context injection.
  * Ensures the assembled prompt fits within the model's context window.
+ *
+ * Supports query-aware budget profiles that allocate different proportions
+ * to context sections based on the query type.
  */
 class ContextBudgetManager(
     /** Total context window size in tokens. */
@@ -67,15 +70,47 @@ class ContextBudgetManager(
     /**
      * Allocate token budgets for different context sections.
      * Returns a map of section → max characters.
+     *
+     * @param profile Budget profile name from [QueryPlan.contextBudgetProfile].
+     *               Supported profiles: "balanced", "symbol_deep_dive", "bug_investigation", "documentation".
      */
-    fun allocateBudgets(): Map<String, Int> {
+    fun allocateBudgets(profile: String = "balanced"): Map<String, Int> {
         val total = availableContextChars
-        return mapOf(
-            "code_context" to (total * 0.45).toInt(),     // 45% for retrieved files
-            "explicit_files" to (total * 0.20).toInt(),    // 20% for explicitly mentioned files
-            "history" to (total * 0.15).toInt(),           // 15% for conversation history
-            "project_structure" to (total * 0.10).toInt(), // 10% for file tree
-            "knowledge_graph" to (total * 0.10).toInt()    // 10% for hive mind
-        )
+        return when (profile) {
+            "symbol_deep_dive" -> mapOf(
+                "target_symbol" to (total * 0.50).toInt(),
+                "usage_examples" to (total * 0.25).toInt(),
+                "tests" to (total * 0.10).toInt(),
+                "related" to (total * 0.05).toInt(),
+                "history" to (total * 0.05).toInt(),
+                "knowledge_graph" to (total * 0.05).toInt()
+            )
+
+            "bug_investigation" -> mapOf(
+                "error_location" to (total * 0.35).toInt(),
+                "stack_trace" to (total * 0.25).toInt(),
+                "tests" to (total * 0.15).toInt(),
+                "recent_changes" to (total * 0.10).toInt(),
+                "history" to (total * 0.10).toInt(),
+                "knowledge_graph" to (total * 0.05).toInt()
+            )
+
+            "documentation" -> mapOf(
+                "full_file_content" to (total * 0.55).toInt(),
+                "related_files" to (total * 0.20).toInt(),
+                "examples" to (total * 0.10).toInt(),
+                "history" to (total * 0.10).toInt(),
+                "knowledge_graph" to (total * 0.05).toInt()
+            )
+
+            // "balanced" — default profile, backward compatible
+            else -> mapOf(
+                "code_context" to (total * 0.45).toInt(),
+                "explicit_files" to (total * 0.20).toInt(),
+                "history" to (total * 0.15).toInt(),
+                "project_structure" to (total * 0.10).toInt(),
+                "knowledge_graph" to (total * 0.10).toInt()
+            )
+        }
     }
 }

@@ -18,8 +18,11 @@ data class RetrievalConfig(
 ) {
     init {
         val total = embeddingWeight + keywordWeight + symbolWeight
-        require(total in 0.99..1.01) {
-            "Weights must sum to 1.0, got $total"
+        require(topK == 0 || total in 0.99..1.01) {
+            "Weights must sum to 1.0 (got $total). Use topK=0 for no-retrieval strategies."
+        }
+        require(embeddingWeight >= 0.0 && keywordWeight >= 0.0 && symbolWeight >= 0.0) {
+            "Weights must be non-negative."
         }
     }
 }

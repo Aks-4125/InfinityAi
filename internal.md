@@ -130,24 +130,32 @@ A platform-agnostic Kotlin Multiplatform module containing the new reasoning arc
 - **`GitHubModelsBackend`** — GitHub Models API integration (free-tier fallback, OpenAI-compatible endpoint).
 
 ##### Prompt System (`com.infinityai.prompt`)
-- **`StructuredPrompt`** — Type-safe data class replacing inline prompt string construction. Contains `query`, `rankedFiles`, `codeSnippets`, `projectStructure`, `knowledgeGraph`, `conversationHistory`, and `metadata`.
-- **`PromptBuilder`** — Fluent builder for constructing `StructuredPrompt` instances.
-- **`PromptRenderer`** — Deterministic XML-tag renderer that converts `StructuredPrompt` into a formatted string for LLM consumption.
+- **`StructuredPrompt`** — Type-safe data class replacing inline prompt string construction. Contains `query`, `rankedFiles`, `codeSnippets`, `projectStructure`, `knowledgeGraph`, `conversationHistory`, and `metadata` (including `queryType` and `isFollowUp` from the Query Plan).
+- **`PromptBuilder`** — Fluent builder for constructing `StructuredPrompt` instances. Supports `.queryPlan(plan)` to thread classification metadata.
+- **`PromptRenderer`** — Deterministic XML-tag renderer with **query-type-aware system prompts** — tailors system instructions per query category (e.g., bug → root cause focus, docs → KDoc conventions, off-topic → general knowledge).
 
 ##### Retrieval Layer (`com.infinityai.retrieval`)
 - **`KeywordIndex`** — BM25-based keyword search with code-aware tokenization (camelCase splitting).
 - **`SymbolGraph`** — Tracks symbol definitions and references across files for symbol-based relevance boosting.
-- **`HybridRetriever`** — Fuses three retrieval signals (embedding, keyword, symbol) using configurable linear weights.
-- **`RetrievalConfig`** — Configurable weights (`embeddingWeight`, `keywordWeight`, `symbolWeight`) with sum-to-1.0 validation.
+- **`HybridRetriever`** — Fuses three retrieval signals (embedding, keyword, symbol) using configurable linear weights. Accepts a dynamic `RetrievalConfig` per query (defaults to constructor-provided config). Short-circuits with empty results when `topK=0`.
+- **`RetrievalConfig`** — Configurable weights (`embeddingWeight`, `keywordWeight`, `symbolWeight`). Validation: sum-to-1.0 check bypassed when `topK=0` (NONE strategy); all weights must be non-negative.
 
 ##### Orchestration Layer (`com.infinityai.orchestration`)
-- **`QueryOrchestrator`** — Central pipeline: embedding → retrieval → prompt assembly → reasoning. Accepts a `QueryContext` and returns a streaming `Flow<ReasoningChunk>`.
-- **`QueryPlanner`** — Heuristic query classifier. Determines `QueryComplexity` (SIMPLE/MODERATE/COMPLEX) and `RetrievalStrategy` (NONE/KEYWORD_ONLY/EMBEDDING_ONLY/HYBRID).
-- **`ContextBudgetManager`** — Token budget allocation and text truncation for fitting context within model limits.
+- **`QueryOrchestrator`** — Central pipeline: query planning → embedding → dynamic retrieval → prompt assembly → reasoning. Uses `QueryPlan` for strategy selection, supports NONE short-circuit (skip retrieval for off-topic queries), and implements cascading fallback (hybrid → keyword → embedding) for low-confidence queries.
+- **`QueryPlanner`** — **Enhanced multi-signal query analyzer** with:
+  - 12+ specialized query types (e.g., `SINGLE_SYMBOL_DEEP_DIVE`, `BUG_INVESTIGATION`, `DOCUMENTATION_GENERATION`, `OFF_TOPIC_GENERAL`)
+  - Confidence scoring (0.0–1.0) with multi-label secondary type detection
+  - Entity extraction (files, symbols, error patterns, keywords)
+  - Conversation-aware follow-up detection via pronoun/reference patterns
+  - Active file context boost for currently open files
+  - Backward-compatible `classify()` and `suggestRetrievalLimit()` methods
+- **`QueryPlan`** — Data class holding the full query analysis: `primaryType`, `secondaryTypes`, `confidence`, `extractedEntities`, `retrievalStrategy`, `contextBudgetProfile`, `isFollowUp`, `complexity`.
+- **`RetrievalStrategySelector`** — Maps 8 `RetrievalStrategy` enums (`NONE`, `KEYWORD_ONLY`, `EMBEDDING_ONLY`, `HYBRID_BALANCED`, `HYBRID_SYMBOL_HEAVY`, `HYBRID_KEYWORD_HEAVY`, `HYBRID_SEMANTIC_HEAVY`, `CASCADING`) to concrete `RetrievalConfig` presets with tuned weights.
+- **`ContextBudgetManager`** — Token budget allocation with **query-aware budget profiles** (`balanced`, `symbol_deep_dive`, `bug_investigation`, `documentation`) that allocate different proportions to context sections.
 
 ##### Observability Layer (`com.infinityai.observability`)
-- **`QueryMetrics`** — Data class capturing latency, token usage, chunk counts, and backend info per query.
-- **`MetricsCollector`** — Aggregates metrics and logs performance data. Keeps a rolling window of recent queries.
+- **`QueryMetrics`** — Data class capturing latency, token usage, chunk counts, backend info, and **query plan metrics** (`queryType`, `queryConfidence`, `retrievalStrategy`, `fallbacksUsed`, `entitiesExtracted`).
+- **`MetricsCollector`** — Aggregates metrics and logs performance data including query plan fields. Keeps a rolling window of recent queries.
 - **`SecurityGuard`** — File exclusion (`.env`, credentials), PII scanning (emails, API keys), and secret pattern detection. Supports secure mode (enabled by default).
 
 ##### Configuration (`com.infinityai.config`)
@@ -185,16 +193,23 @@ The RAG process bridges the gap between the static codebase and the LLM's genera
 
 1.  **User Input:** The user types a question in the `ChatScreen`.
 2.  **ViewModel → Orchestrator:** `WizardViewModel` builds a `QueryContext` (query, active file, conversation history, model options) and passes it to `QueryOrchestrator.execute()`.
-3.  **Query Planning:** `QueryPlanner` classifies the query complexity and selects a retrieval strategy (NONE, KEYWORD_ONLY, EMBEDDING_ONLY, HYBRID).
-4.  **Embedding Generation:** `EmbeddingProvider` (via `OllamaEmbeddingProvider`) generates a query embedding vector.
-5.  **Hybrid Retrieval:** `HybridRetriever` fuses three signals:
+3.  **Query Planning:** `QueryPlanner.plan()` analyzes the query with multi-signal classification:
+    - Classifies into one of 12+ query types with confidence scoring
+    - Extracts entities (files, symbols, error patterns)
+    - Detects conversation follow-ups via pronoun/reference patterns
+    - Boosts confidence for the currently active file
+    - Selects a `RetrievalStrategy` and `contextBudgetProfile`
+4.  **Strategy Selection:** `RetrievalStrategySelector` maps the chosen strategy to a concrete `RetrievalConfig` with tuned weights. OFF_TOPIC queries short-circuit to skip retrieval entirely.
+5.  **Embedding Generation:** `EmbeddingProvider` (via `OllamaEmbeddingProvider`) generates a query embedding vector.
+6.  **Hybrid Retrieval:** `HybridRetriever` fuses three signals using the dynamic `RetrievalConfig`:
     - **Embedding search** — Cosine similarity via `VectorDatabase`.
     - **BM25 keyword search** — Lexical matching via `KeywordIndex` (exact identifiers, error messages).
     - **Symbol boosting** — `SymbolGraph` boosts files containing symbols mentioned in the query.
-6.  **Context Budget:** `ContextBudgetManager` fits retrieved chunks, project structure, and Hive Mind data within the token budget.
-7.  **Prompt Assembly:** `PromptBuilder` constructs a `StructuredPrompt`, rendered to XML-tag format by `PromptRenderer`.
-8.  **Reasoning:** `ReasoningEngine` dispatches to the active `ReasoningBackend` (Ollama by default), returning a streaming `Flow<ReasoningChunk>`.
-9.  **Streaming UI:** Tokens stream back to the ViewModel for real-time rendering with markdown, code blocks, and thinking UI.
+    - **Cascading fallback:** Low-confidence queries try hybrid → keyword-only → embedding-only.
+7.  **Context Budget:** `ContextBudgetManager` applies a query-aware budget profile (e.g., `bug_investigation` allocates more tokens to stack traces and error locations).
+8.  **Prompt Assembly:** `PromptBuilder` constructs a `StructuredPrompt` with query plan metadata, rendered by `PromptRenderer` with a query-type-aware system prompt.
+9.  **Reasoning:** `ReasoningEngine` dispatches to the active `ReasoningBackend` (Ollama by default), returning a streaming `Flow<ReasoningChunk>`.
+10. **Streaming UI:** Tokens stream back to the ViewModel for real-time rendering with markdown, code blocks, and thinking UI.
 
 ### 3.3. Data Flow: Single File Mode
 - When a file (not directory) is selected, the system creates a dedicated workspace and vector DB (`vectors_<filename>.json`).
@@ -298,8 +313,10 @@ When reopening a previously indexed project:
 
 ## 7. Future Considerations
 - ~~**Semantic Search:** Improving chunking strategies (AST-aware chunking).~~ ✅ Implemented via regex-based boundary detection in `TextChunker`.
+- ~~**Query Intelligence:** Smarter query classification and dynamic retrieval.~~ ✅ Implemented via enhanced `QueryPlanner` with 12 types, confidence scoring, and dynamic strategies.
 - **Cloud Backend Activation:** Connect `GitHubModelsBackend` with real API credentials and OAuth flow.
 - **Multi-Tab Context:** Sharing context across multiple open chat tabs.
 - **Project-Level Summaries:** LLM-generated architectural summaries for README auto-generation.
 - **Plugin System:** Extensible architecture for custom tools and integrations.
-- **Metrics Dashboard:** Expose `MetricsCollector` data through a debug panel in the UI.
+- **Metrics Dashboard:** Expose `MetricsCollector` data (including query plan metrics) through a debug panel in the UI.
+- **YAML-Configurable Strategies:** Allow query type → retrieval strategy mappings to be overridden via `.ai/config.yaml`.

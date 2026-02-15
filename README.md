@@ -6,7 +6,8 @@
 
 - **100% Offline & Private** — All processing happens locally via Ollama. Your code never leaves your machine.
 - **RAG-Powered Code Understanding** — Indexes your entire codebase into a vector database for context-aware AI answers.
-- **Hybrid Retrieval** — Combines embedding similarity, BM25 keyword search, and symbol-graph boosting for superior context retrieval.
+- **Hybrid Retrieval** — Combines embedding similarity, BM25 keyword search, and symbol-graph boosting with dynamic per-query weight tuning.
+- **Intelligent Query Planning** — 12-type query classifier with confidence scoring, entity extraction, conversation-aware follow-up detection, and dynamic retrieval strategy selection.
 - **Modular Reasoning Engine** — Pluggable backend architecture supporting Ollama (local) and GitHub Models.
 - **Hive Mind (Knowledge Graph)** — AI-generated architectural map of your project, injected into prompts for deeper understanding.
 - **Smart/Differential Indexing** — Re-opening a project only re-indexes new or modified files. Deleted files are auto-cleaned.
