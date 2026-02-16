@@ -3,6 +3,7 @@
 package com.infinityai.reasoning
 
 import com.infinityai.backend.OllamaClient
+import com.infinityai.config.ModelDefaults
 import com.infinityai.prompt.PromptRenderer
 import com.infinityai.prompt.StructuredPrompt
 import kotlinx.coroutines.flow.Flow
@@ -16,7 +17,7 @@ import kotlinx.serialization.json.JsonPrimitive
  */
 class OllamaBackend(
     private val ollamaClient: OllamaClient,
-    private val modelName: String = "qwen3:1.7b"
+    private val modelName: String = ModelDefaults.CHAT_MODEL
 ) : ReasoningBackend {
 
     override val name = "ollama"

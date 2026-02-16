@@ -37,6 +37,7 @@ import com.infinityai.retrieval.HybridRetriever
 import com.infinityai.reasoning.GitHubModelsBackend
 import com.infinityai.config.AppConfig
 import com.infinityai.config.BackendType
+import com.infinityai.config.ModelDefaults
 import com.infinityai.prompt.ConversationTurn
 import com.infinityai.prompt.QueryMode
 
@@ -252,6 +253,8 @@ class WizardViewModel {
         _userHasSelectedModel = true // User explicitly chose a model
         _isModelPreloaded.value = false // Reset preload status when model changes
         _modelPreloadStatus.value = "Idle"
+        // Auto-set thinking toggle based on model capability
+        _thinkingEnabled.value = ModelDefaults.supportsThinking(modelId)
         checkSelectedModelAvailability()
         
         // If we're already in chat, preload the new model
@@ -326,6 +329,24 @@ class WizardViewModel {
     // Configurable Settings
     private val _availableModels = listOf(
         ModelOption(
+            id = "qwen3:8b",
+            name = "Qwen3 8B",
+            description = "Reasoning + coding with thinking mode support.",
+            size = "~4.9GB",
+            recommendedFor = "General tasks with reasoning",
+            licenseName = "Apache 2.0",
+            licenseDescription = "Permissive license allowing commercial use and modification."
+        ),
+        ModelOption(
+            id = "qwen3:14b",
+            name = "Qwen3 14B",
+            description = "Stronger reasoning and deeper analysis.",
+            size = "~9.0GB",
+            recommendedFor = "Complex reasoning & large codebases",
+            licenseName = "Apache 2.0",
+            licenseDescription = "Permissive license allowing commercial use and modification."
+        ),
+        ModelOption(
             id = "deepseek-r1:8b",
             name = "DeepSeek-R1 8B",
             description = "Fast reasoning, low resource usage.",
@@ -370,6 +391,18 @@ class WizardViewModel {
     private val _contextWindowSize = MutableStateFlow(appConfig.contextWindowSize)
     val contextWindowSize = _contextWindowSize.asStateFlow()
     private var _userHasSetContextWindow = false
+
+    // Thinking Mode Toggle (Ollama-only feature)
+    private val _thinkingEnabled = MutableStateFlow(false)
+    val thinkingEnabled = _thinkingEnabled.asStateFlow()
+
+    /** Whether the current backend is Ollama (used to show/hide Ollama-only UI). */
+    val isOllamaBackend: Boolean
+        get() = appConfig.activeBackend == BackendType.OLLAMA
+
+    fun toggleThinking() {
+        _thinkingEnabled.value = !_thinkingEnabled.value
+    }
     
 
 
@@ -855,6 +888,11 @@ class WizardViewModel {
                 
                 _ollamaStatus.value = OllamaStatus.Running
                 log("Ollama connection verified.")
+
+                // 3. Verify Models Exist
+                if (!verifyModelsAvailable()) {
+                    return@launch
+                }
             }
 
             val id = path.hashCode().absoluteValue.toString() // Stable-ish ID
@@ -928,6 +966,47 @@ class WizardViewModel {
         }
     }
 
+    /**
+     * Verifies that the required models (chat & embedding) are installed in Ollama.
+     * Returns true if models are present or if backend is not Ollama.
+     * Returns false if models are missing (and handles redirect/UI updates).
+     */
+    private suspend fun verifyModelsAvailable(): Boolean {
+        if (appConfig.activeBackend != BackendType.OLLAMA) {
+            return true
+        }
+
+        try {
+            val tags = ollamaClient.getTags()
+            val embeddingExists = tags.any { it.contains(modelEmbedding) }
+            val chatModelExists = tags.any { it.contains(_selectedChatModel.value) }
+
+            if (!embeddingExists || !chatModelExists) {
+                val missing = mutableListOf<String>()
+                if (!embeddingExists) missing.add(modelEmbedding)
+                if (!chatModelExists) missing.add(_selectedChatModel.value)
+                
+                val msg = "Missing models: ${missing.joinToString()}. Redirecting to download."
+                log(msg)
+                
+                // Update status to ModelMissing to trigger "Download" UI in ModelSelectionScreen
+                _ollamaStatus.value = OllamaStatus.ModelMissing
+                _currentStep.value = WizardStep.ModelSelection
+                _uiMessage.emit(msg)
+                return false
+            }
+            
+            return true
+        } catch (e: Exception) {
+            log("Failed to verify model availability: ${e.message}")
+            // If we can't verify, we might be offline or Ollama is acting up.
+            // Assume missing to force user to check/download in Model Selection screen
+             _ollamaStatus.value = OllamaStatus.ModelMissing
+             _currentStep.value = WizardStep.ModelSelection
+            return false
+        }
+    }
+
     fun openPath(path: String) {
         if (com.infinityai.platform.PlatformStorage.isFile(path)) {
             selectFile(path)
@@ -952,6 +1031,11 @@ class WizardViewModel {
                 return@launch
             }
             _ollamaStatus.value = OllamaStatus.Running
+
+        // Verify Models Exist
+        if (!verifyModelsAvailable()) {
+            return@launch
+        }
 
             val id = path.hashCode().absoluteValue.toString() // Stable-ish ID
             val fileName = path.replace("\\", "/").split("/").last()
@@ -1237,6 +1321,7 @@ class WizardViewModel {
             modelEmbedding = appConfig.ollamaEmbeddingModel
             if (!_userHasSelectedModel) {
                 _selectedChatModel.value = appConfig.ollamaChatModel
+                _thinkingEnabled.value = ModelDefaults.supportsThinking(appConfig.ollamaChatModel)
                 log("Using config chat model: ${appConfig.ollamaChatModel}")
             } else {
                 log("User has selected model: ${_selectedChatModel.value} (keeping override)")
@@ -1367,7 +1452,7 @@ class WizardViewModel {
                     knowledgeGraphJson = kgJson,
                     modelName = chatModel,
                     contextWindowSize = contextSize,
-                    useThinking = chatModel.contains("r1", ignoreCase = true)
+                    useThinking = _thinkingEnabled.value && ModelDefaults.supportsThinking(chatModel)
                 )
 
                 // Execute pipeline via QueryOrchestrator

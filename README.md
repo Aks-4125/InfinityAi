@@ -1,6 +1,6 @@
 # InfinityAi
 
-**InfinityAi** is a privacy-first, offline AI Code Assistant built with Kotlin Multiplatform (KMP) and JetBrains Compose. Run a powerful AI assistant directly on your desktop (Windows/macOS) — no cloud, no data leaves your machine. Powered by **Qwen 2.5 Coder** and **DeepSeek-R1** via Ollama.
+**InfinityAi** is a privacy-first, offline AI Code Assistant built with Kotlin Multiplatform (KMP) and JetBrains Compose. Run a powerful AI assistant directly on your desktop (Windows/macOS) — no cloud, no data leaves your machine. Powered by **Qwen3**, **Qwen 2.5 Coder**, and **DeepSeek-R1** via Ollama.
 
 ## ✨ Key Features
 
@@ -13,11 +13,11 @@
 - **Smart/Differential Indexing** — Re-opening a project only re-indexes new or modified files. Deleted files are auto-cleaned.
 - **AST-Aware Code Chunking** — Regex-based function/class boundary detection keeps logical code units together during indexing.
 - **Incremental File Watching** — Real-time file system monitoring triggers instant re-indexing on file changes.
-- **Reasoning Model Support** — Collapsible "Thinking" UI for DeepSeek-R1's chain-of-thought reasoning with `<think>` tag parsing.
+- **Reasoning Model Support** — Collapsible "Thinking" UI for DeepSeek-R1 and Qwen3 chain-of-thought reasoning with `<think>` tag parsing.
 - **Streaming Responses** — Real-time token-by-token response streaming with live UI updates.
 - **Rich Markdown Rendering** — Collapsible sections, syntax-labeled code blocks with copy-to-clipboard, inline formatting (bold, italic, code), and bullet points.
 - **Multi-line Text Selection** — Select and copy multi-line text from AI responses for easy code extraction.
-- **Multi-Model Selection** — Choose from DeepSeek-R1 (7B/14B) or Qwen2.5-Coder (7B/14B) with license transparency.
+- **Multi-Model Selection** — Choose from Qwen3 (8B/14B), DeepSeek-R1 (8B/14B), or Qwen2.5-Coder (7B/14B) with license transparency.
 - **Configurable Context Window** — Adjustable context size (default 32k tokens) for larger projects.
 - **Chat Persistence** — Chats are saved per-project and restored on re-open.
 - **Model Warm-Up** — Pre-loads the selected model into GPU/RAM for faster first response.
@@ -56,7 +56,7 @@
 4.  **First Launch Wizard**
     -   The app will guide you through:
         1.  ✅ **Ollama Check** — Verifies Ollama is running.
-        2.  📦 **Model Selection** — Choose a chat model (default: Qwen2.5-Coder 7B). The app downloads it for you.
+        2.  📦 **Model Selection** — Choose a chat model (default: Qwen3 8B). The app downloads it for you.
         3.  📂 **Project Selection** — Point to your codebase folder (or a single file).
         4.  🔍 **Indexing** — The app indexes your code into a local vector database.
         5.  💬 **Chat** — Start asking questions about your code!
@@ -166,10 +166,12 @@ This project includes custom Gradle tasks to generate native installers and port
 
 | Model                        | Size | Best For | License |
 |------------------------------|---|---|---|
-| `qwen2.5-coder:7b` (Default) | ~4.7GB | General coding tasks | Qwen License |
-| `qwen2.5-coder:14b`          | ~9GB | Large codebases & refactoring | Qwen License |
+| `qwen3:8b` (Default)         | ~4.9GB | General tasks with reasoning | Apache 2.0 |
+| `qwen3:14b`                  | ~9.0GB | Complex reasoning & large codebases | Apache 2.0 |
 | `deepseek-r1:8b`             | ~4.7GB | Fast reasoning, low resources | MIT License |
 | `deepseek-r1:14b`            | ~9GB | Stronger reasoning & explanations | MIT License |
+| `qwen2.5-coder:7b`           | ~4.7GB | General coding tasks | Qwen License |
+| `qwen2.5-coder:14b`          | ~9GB | Large codebases & refactoring | Qwen License |
 
 ## Troubleshooting
 

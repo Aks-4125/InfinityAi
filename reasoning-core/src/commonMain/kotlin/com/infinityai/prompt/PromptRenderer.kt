@@ -74,6 +74,16 @@ object PromptRenderer {
                     append("Explain API usage with practical examples. ")
                     append("Reference both official docs and internal usage patterns in the project.")
                 }
+                "GIT_DIFF_REVIEW" -> {
+                    append("Act as an expert pull request reviewer. ")
+                    append("Analyze the provided git diff line-by-line. ")
+                    append("For each changed file, identify: potential bugs, logic errors, edge cases, ")
+                    append("naming and style improvements, performance concerns, and security risks. ")
+                    append("Provide structured feedback grouped by file. ")
+                    append("Use inline code references with line numbers. ")
+                    append("Suggest concrete fixes where possible. ")
+                    append("Rate the overall change quality (approve, request changes, or comment).")
+                }
                 else -> {
                     append("Answer questions about code accurately with file paths and line references.")
                 }
@@ -118,6 +128,13 @@ object PromptRenderer {
                     appendLine(chunk.content)
                     appendLine()
                 }
+            }
+        }
+
+        // Git diff content
+        if (!prompt.diffContent.isNullOrBlank()) {
+            appendSection("git_diff") {
+                append(prompt.diffContent)
             }
         }
 

@@ -17,6 +17,8 @@ data class StructuredPrompt(
     val knowledgeGraph: String? = null,
     /** Conversation history for multi-turn context. */
     val conversationHistory: List<ConversationTurn> = emptyList(),
+    /** Raw git diff content for code review queries. */
+    val diffContent: String? = null,
     /** Metadata about the request. */
     val metadata: PromptMetadata = PromptMetadata()
 )

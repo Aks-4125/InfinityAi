@@ -174,6 +174,35 @@ class QueryOrchestrator(
             )
         }
 
+        // Git diff review: extract referenced files and pass diff content
+        if (queryPlan.primaryType == QueryPlanner.QueryType.GIT_DIFF_REVIEW) {
+            logger("[STEP 3.0] Git diff detected — extracting referenced files")
+            builder.diffContent(context.query)
+
+            val diffFilePaths = extractDiffFilePaths(context.query)
+            logger("[STEP 3.0] Diff references ${diffFilePaths.size} file(s): $diffFilePaths")
+
+            val referencedBudget = budgets["referenced_files"] ?: 30000
+            var usedRefChars = 0
+            for (diffPath in diffFilePaths.take(8)) {
+                // Try to match diff path against indexed files (diff uses relative paths)
+                val matchingFile = context.indexedFiles.find { indexed ->
+                    val normalizedIndexed = indexed.replace("\\", "/")
+                    normalizedIndexed.endsWith(diffPath) ||
+                            normalizedIndexed.contains(diffPath, ignoreCase = true)
+                }
+                if (matchingFile != null) {
+                    val content = fileReader(matchingFile) ?: continue
+                    val safeContent = budgetManager.truncateToFit(
+                        content, minOf(20000, referencedBudget - usedRefChars)
+                    )
+                    builder.addCodeSnippet(matchingFile, safeContent, 0.95)
+                    usedRefChars += safeContent.length
+                    logger("[STEP 3.0] Loaded full context for: $matchingFile")
+                }
+            }
+        }
+
         // Explicit file retrieval (anti-hallucination: if query mentions a filename, include it)
         val explicitFiles = findExplicitlyMentionedFiles(context.query, context.indexedFiles)
         if (explicitFiles.isNotEmpty()) {
@@ -245,5 +274,28 @@ class QueryOrchestrator(
             query.contains(fileName, ignoreCase = true) ||
                     (nameWithoutExt.length >= 3 && query.contains(nameWithoutExt, ignoreCase = true))
         }
+    }
+
+    /**
+     * Extract file paths referenced in a unified diff.
+     * Parses "diff --git a/path b/path" and "--- a/path" / "+++ b/path" headers.
+     */
+    private fun extractDiffFilePaths(diffText: String): List<String> {
+        val paths = mutableSetOf<String>()
+        DIFF_FILE_REGEX.findAll(diffText).forEach { match ->
+            match.groupValues.drop(1).forEach { path ->
+                if (path.isNotBlank() && path != "/dev/null") {
+                    paths.add(path.trim())
+                }
+            }
+        }
+        return paths.toList()
+    }
+
+    companion object {
+        /** Matches "diff --git a/path b/path", "--- a/path", "+++ b/path" */
+        private val DIFF_FILE_REGEX = Regex(
+            """(?:diff --git a/(\S+) b/(\S+)|---\s+a/(\S+)|\+\+\+\s+b/(\S+))"""
+        )
     }
 }

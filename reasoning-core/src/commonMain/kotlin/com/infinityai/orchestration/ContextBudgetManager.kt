@@ -103,6 +103,14 @@ class ContextBudgetManager(
                 "knowledge_graph" to (total * 0.05).toInt()
             )
 
+            "git_diff_review" -> mapOf(
+                "diff_content" to (total * 0.40).toInt(),
+                "referenced_files" to (total * 0.30).toInt(),
+                "code_context" to (total * 0.15).toInt(),
+                "history" to (total * 0.10).toInt(),
+                "knowledge_graph" to (total * 0.05).toInt()
+            )
+
             // "balanced" — default profile, backward compatible
             else -> mapOf(
                 "code_context" to (total * 0.45).toInt(),

@@ -32,9 +32,9 @@ data class AppConfig(
     /** Model name for GitHub Models backend (e.g., "openai/gpt-4o"). */
     val cloudModel: String = "gpt-4o",
     /** Local Ollama chat model. */
-    val ollamaChatModel: String = "qwen3:1.7b",
+    val ollamaChatModel: String = ModelDefaults.CHAT_MODEL,
     /** Local Ollama embedding model. */
-    val ollamaEmbeddingModel: String = "qwen3-embedding:0.6b",
+    val ollamaEmbeddingModel: String = ModelDefaults.EMBEDDING_MODEL,
     /** Embedding dimension. */
     val embeddingDimension: Int = 1024,
     /** Context window size in tokens. */
@@ -53,8 +53,8 @@ data class AppConfig(
                 activeBackend = BackendType.fromString(map["backend"] ?: "ollama"),
                 githubToken = map["github_token"] ?: "",
                 cloudModel = map["cloud_model"] ?: "openai/gpt-4o",
-                ollamaChatModel = map["ollama_chat_model"] ?: "qwen3:1.7b",
-                ollamaEmbeddingModel = map["ollama_embedding_model"] ?: "qwen3-embedding:0.6b",
+                ollamaChatModel = map["ollama_chat_model"] ?: ModelDefaults.CHAT_MODEL,
+                ollamaEmbeddingModel = map["ollama_embedding_model"] ?: ModelDefaults.EMBEDDING_MODEL,
                 embeddingDimension = map["embedding_dimension"]?.toIntOrNull() ?: 1024,
                 contextWindowSize = map["context_window"]?.toIntOrNull() ?: 32768,
                 secureMode = map["secure_mode"]?.toBooleanStrictOrNull() ?: true,

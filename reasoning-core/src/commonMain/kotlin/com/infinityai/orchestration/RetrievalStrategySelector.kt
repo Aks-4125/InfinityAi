@@ -100,6 +100,7 @@ object RetrievalStrategySelector {
             QueryPlanner.QueryType.TEST_GENERATION -> RetrievalStrategy.HYBRID_SYMBOL_HEAVY
             QueryPlanner.QueryType.API_USAGE -> RetrievalStrategy.HYBRID_SEMANTIC_HEAVY
             QueryPlanner.QueryType.MIGRATION_PLANNING -> RetrievalStrategy.HYBRID_BALANCED
+            QueryPlanner.QueryType.GIT_DIFF_REVIEW -> RetrievalStrategy.HYBRID_BALANCED
             QueryPlanner.QueryType.OFF_TOPIC_GENERAL -> RetrievalStrategy.NONE
             QueryPlanner.QueryType.SINGLE_FILE -> RetrievalStrategy.HYBRID_BALANCED
             QueryPlanner.QueryType.CROSS_FILE -> RetrievalStrategy.HYBRID_BALANCED

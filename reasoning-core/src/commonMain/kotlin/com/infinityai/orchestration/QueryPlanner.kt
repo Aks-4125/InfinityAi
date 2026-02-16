@@ -48,6 +48,8 @@ class QueryPlanner {
         API_USAGE,
         /** Version upgrade, library replacement planning. */
         MIGRATION_PLANNING,
+        /** Git diff pasted for pull-request-style code review. */
+        GIT_DIFF_REVIEW,
         /** General question NOT related to the project (e.g. "What is Kotlin?"). */
         OFF_TOPIC_GENERAL
     }
@@ -112,6 +114,12 @@ class QueryPlanner {
             "replace", "switch from", "move from", "deprecat"
         )
 
+        val GIT_DIFF_PATTERNS = listOf(
+            "git diff", "diff --git", "review this diff", "review this pr",
+            "code review", "pull request review", "review my changes",
+            "review these changes", "review this change"
+        )
+
         val SINGLE_FILE_PATTERNS = listOf(
             "this file", "current file", "this function", "this class",
             "this method", "explain this", "line "
@@ -127,7 +135,8 @@ class QueryPlanner {
                 BUG_PATTERNS + REFACTOR_PATTERNS + ARCHITECTURE_PATTERNS +
                         DOCUMENTATION_PATTERNS + TEST_PATTERNS + PERFORMANCE_PATTERNS +
                         DEPENDENCY_PATTERNS + SNIPPET_SEARCH_PATTERNS + API_USAGE_PATTERNS +
-                        MIGRATION_PATTERNS + SINGLE_FILE_PATTERNS + CROSS_FILE_PATTERNS +
+                        MIGRATION_PATTERNS + GIT_DIFF_PATTERNS + SINGLE_FILE_PATTERNS +
+                        CROSS_FILE_PATTERNS +
                         listOf(
                             "function", "class", "method", "variable", "code",
                             "implement", "build", "compile", "run", "deploy",
@@ -218,6 +227,17 @@ class QueryPlanner {
         // Migration planning
         if (lower.containsAny(MIGRATION_PATTERNS)) {
             typeScores[QueryType.MIGRATION_PLANNING] = 0.8
+        }
+
+        // Git diff review — keyword + structural detection
+        val hasGitDiffKeyword = lower.containsAny(GIT_DIFF_PATTERNS)
+        val hasStructuralDiff = DIFF_HEADER_REGEX.containsMatchIn(query)
+        if (hasGitDiffKeyword && hasStructuralDiff) {
+            typeScores[QueryType.GIT_DIFF_REVIEW] = 0.95
+        } else if (hasGitDiffKeyword) {
+            typeScores[QueryType.GIT_DIFF_REVIEW] = 0.90
+        } else if (hasStructuralDiff) {
+            typeScores[QueryType.GIT_DIFF_REVIEW] = 0.85
         }
 
         // Cross-file patterns
@@ -343,6 +363,7 @@ class QueryPlanner {
         QueryType.BUG_INVESTIGATION -> "bug_investigation"
         QueryType.DOCUMENTATION_GENERATION -> "documentation"
         QueryType.TEST_GENERATION -> "symbol_deep_dive" // similar: need impl + test patterns
+        QueryType.GIT_DIFF_REVIEW -> "git_diff_review"
         QueryType.OFF_TOPIC_GENERAL -> "balanced" // minimal budget (NONE strategy anyway)
         else -> "balanced"
     }
@@ -376,6 +397,7 @@ class QueryPlanner {
 
     private val ERROR_REGEX = Regex("""(Exception|Error|Failed|at\s+[\w.]+:\d+)""")
     private val WORD_SPLIT_REGEX = Regex("""[^a-zA-Z0-9]+""")
+    private val DIFF_HEADER_REGEX = Regex("""(diff --git\s|---\s+a/|\+\+\+\s+b/|@@\s+-\d+)""")
     private val CAMEL_CASE_REGEX = Regex("""\b[A-Z][a-z]+(?:[A-Z][a-z]+)+\b""")
 
     private val COMMON_WORDS = setOf(

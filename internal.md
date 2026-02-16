@@ -14,7 +14,7 @@ InfinityAI is a local, privacy-focused AI coding assistant built with Kotlin Mul
 - **Hive Mind (Knowledge Graph):** AI-generated architectural map of your project for intelligent context injection.
 - **Smart/Differential Indexing:** Only re-indexes new or modified files, dramatically speeding up re-opens.
 - **Incremental Indexing:** File watcher triggers real-time index updates on file create/modify/delete.
-- **Reasoning Model Support:** Native `<think>` tag parsing and collapsible "Thinking" UI for DeepSeek-R1 and other reasoning models.
+- **Reasoning Model Support:** Native `<think>` tag parsing and collapsible "Thinking" UI for DeepSeek-R1, Qwen3, and other reasoning models.
 - **Streaming Responses:** Real-time token-by-token streaming with progressive UI updates.
 - **Multi-line Text Selection:** Select and copy multi-line text from AI responses for easy code extraction.
 - **Multi-Platform:** Targets Desktop (JVM) and Android.
@@ -35,9 +35,11 @@ InfinityAI is a local, privacy-focused AI coding assistant built with Kotlin Mul
 - **AI Engine:** Ollama (Local LLM server)
 - **Models:**
     - **Chat (Selectable):**
+        - `qwen3:8b` — Default. Reasoning + coding with thinking mode (~4.9GB). Apache 2.0.
+        - `qwen3:14b` — Stronger reasoning and deeper analysis (~9.0GB). Apache 2.0.
         - `deepseek-r1:8b` — Fast reasoning, low resource usage (~4.7GB). MIT License.
         - `deepseek-r1:14b` — Stronger reasoning (~9GB). MIT License.
-        - `qwen2.5-coder:7b` — Default. General coding tasks (~4.7GB). Qwen License.
+        - `qwen2.5-coder:7b` — General coding tasks (~4.7GB). Qwen License.
         - `qwen2.5-coder:14b` — Large codebase & refactoring (~9GB). Qwen License.
     - **Embeddings:** `qwen3-embedding:0.6b` (1024 dimensions)
 - **Networking:** Ktor Client
@@ -46,6 +48,7 @@ InfinityAI is a local, privacy-focused AI coding assistant built with Kotlin Mul
 - **Retrieval:** Hybrid retrieval fusing embedding, BM25 keyword (via `KeywordIndex`), and symbol-graph scores.
 - **Strings:** Centralized in `AppStrings.kt` with structured categories (Title, Subtitle, Message, Action, Label, Log).
 - **Constants:** Centralized in `AppConstants.kt` (timeouts, file extensions, disk space thresholds).
+- **Model Defaults:** Centralized in `ModelDefaults.kt` (default chat/embedding models, thinking-capable model prefixes).
 - **Module Layout:**
     - `:composeApp` — UI, platform-specific code, and adapter classes (`OllamaBackend`, `OllamaEmbeddingProvider`).
     - `:reasoning-core` — Platform-agnostic reasoning abstractions, retrieval, orchestration, and observability.
@@ -234,7 +237,7 @@ A singleton object controlling feature availability:
 - `TIMEOUT_CONNECT` / `TIMEOUT_GENERATE_RETRY_BASE` — Network timeout values.
 
 ### Runtime Configuration
-- **Chat Model:** Selectable from 4 options (DeepSeek-R1 7B/14B, Qwen2.5-Coder 7B/14B) with license info.
+- **Chat Model:** Selectable from 6 options (Qwen3 8B/14B, DeepSeek-R1 8B/14B, Qwen2.5-Coder 7B/14B) with license info.
 - **Context Window Size:** Configurable (`_contextWindowSize`, default 32768 tokens).
 - **Backend Selection:** Configurable via `.ai/config.yaml`:
     - **Ollama (Default):** Local, offline processing. Zero configuration beyond Ollama installation.

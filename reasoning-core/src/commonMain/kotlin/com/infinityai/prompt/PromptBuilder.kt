@@ -13,6 +13,7 @@ class PromptBuilder {
     private var knowledgeGraph: String? = null
     private val conversationHistory = mutableListOf<ConversationTurn>()
     private var metadata = PromptMetadata()
+    private var diffContent: String? = null
 
     fun query(query: String) = apply { this.query = query }
 
@@ -60,6 +61,8 @@ class PromptBuilder {
         )
     }
 
+    fun diffContent(diff: String?) = apply { this.diffContent = diff }
+
     fun build(): StructuredPrompt = StructuredPrompt(
         query = query,
         rankedFiles = rankedFiles.toList(),
@@ -67,6 +70,7 @@ class PromptBuilder {
         projectStructure = projectStructure.toList(),
         knowledgeGraph = knowledgeGraph,
         conversationHistory = conversationHistory.toList(),
+        diffContent = diffContent,
         metadata = metadata
     )
 }

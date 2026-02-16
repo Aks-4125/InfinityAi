@@ -1,4 +1,4 @@
-@file:OptIn(kotlinx.serialization.InternalSerializationApi::class)
+@file:OptIn(InternalSerializationApi::class, ExperimentalMaterial3Api::class)
 
 package com.infinityai.ui.wizard
 
@@ -45,8 +45,10 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.ui.window.Dialog
@@ -81,14 +83,17 @@ import com.infinityai.ui.component.GlassSurface
 import com.infinityai.ui.component.GlassTextField
 import com.infinityai.ui.component.GlassDropdown
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.rememberTooltipState
 import com.infinityai.ui.theme.GlassTypography
 import com.infinityai.ui.util.MarkdownDisplay
 import com.infinityai.ui.util.MarkdownParser
 import com.infinityai.common.AppStrings
+import com.infinityai.config.ModelDefaults
 import infinityai.composeapp.generated.resources.Res
 import io.github.alexzhirkevich.compottie.LottieAnimation
 import io.github.alexzhirkevich.compottie.LottieCompositionSpec
 import io.github.alexzhirkevich.compottie.rememberLottieComposition
+import kotlinx.serialization.InternalSerializationApi
 import org.jetbrains.compose.resources.ExperimentalResourceApi
 import org.jetbrains.compose.ui.tooling.preview.Preview
 
@@ -111,6 +116,11 @@ fun ChatScreen(viewModel: WizardViewModel) {
     val availableModels = viewModel.availableModels.map { it.id }
     val selectedModel by viewModel.selectedChatModel.collectAsState()
     val contextSize by viewModel.contextWindowSize.collectAsState()
+
+    // Thinking toggle (Ollama-only)
+    val thinkingEnabled by viewModel.thinkingEnabled.collectAsState()
+    val isOllamaBackend = viewModel.isOllamaBackend
+    val modelSupportsThinking = ModelDefaults.supportsThinking(selectedModel)
 
     val activeTab = tabs.find { it.id == activeTabId }
     val chatHistory = activeTab?.messages ?: emptyList()
@@ -145,7 +155,10 @@ fun ChatScreen(viewModel: WizardViewModel) {
         contextSize = contextSize,
         onModelChange = { viewModel.setChatModel(it) },
         onContextSizeChange = { viewModel.setContextWindowSize(it) },
-        onStopGeneration = { viewModel.stopGeneration() }
+        onStopGeneration = { viewModel.stopGeneration() },
+        thinkingEnabled = thinkingEnabled,
+        showThinkingToggle = isOllamaBackend && modelSupportsThinking,
+        onThinkingToggle = { viewModel.toggleThinking() }
     )
 }
 
@@ -179,6 +192,9 @@ fun ChatScreenContent(
     onModelChange: (String) -> Unit,
     onContextSizeChange: (Int) -> Unit,
     onStopGeneration: () -> Unit,
+    thinkingEnabled: Boolean = false,
+    showThinkingToggle: Boolean = false,
+    onThinkingToggle: () -> Unit = {},
 ) {
     val activeTab = tabs.find { it.id == activeTabId }
     var showSettings by remember { mutableStateOf(false) }
@@ -671,6 +687,43 @@ fun ChatScreenContent(
                         )
 
                         Spacer(Modifier.width(8.dp))
+
+                        // Thinking Mode Toggle (Ollama-only)
+                        if (showThinkingToggle) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .background(
+                                        if (thinkingEnabled)
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
+                                        else
+                                            Color.Transparent,
+                                        RoundedCornerShape(20.dp)
+                                    )
+                                    .clickable { onThinkingToggle() }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Psychology,
+                                    contentDescription = if (thinkingEnabled) "Thinking ON" else "Thinking OFF",
+                                    tint = if (thinkingEnabled)
+                                        MaterialTheme.colorScheme.primary
+                                    else
+                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                                    modifier = Modifier.size(26.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = if (thinkingEnabled) "Think: ON" else "Think: OFF",
+                                    style = GlassTypography.labelSmall,
+                                    color = if (thinkingEnabled)
+                                        MaterialTheme.colorScheme.primary
+                                    else
+                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                                )
+                            }
+                            Spacer(Modifier.width(4.dp))
+                        }
 
                         GlassButton(
                             onClick = {
