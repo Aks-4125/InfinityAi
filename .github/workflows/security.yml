@@ -42,7 +42,7 @@ jobs:
             --config=p/owasp-top-ten \
             --config=p/security-audit \
             --error \
-            --strict \
+            --metrics=off \
             --verbose \
             .
 

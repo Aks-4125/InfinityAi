@@ -9,6 +9,10 @@ sealed class MdBlock {
 
     data class Bullet(val text: String) : MdBlock()
 
+    data class OrderedListItem(val index: Int, val text: String) : MdBlock()
+
+    data class Blockquote(val text: String) : MdBlock()
+
     data class Divider(val title: String? = null) : MdBlock()
 
     data class Table(val headers: List<String>, val rows: List<List<String>>) : MdBlock()
@@ -69,6 +73,33 @@ object MarkdownParser {
                     flushParagraph()
                     val bulletText = trimmed.drop(2).trim()
                     blocks.add(MdBlock.Bullet(bulletText))
+                }
+
+                // Ordered List Item (1. text, 2. text, etc.)
+                trimmed.matches(Regex("""^\d+\.\s.*""")) -> {
+                    flushParagraph()
+                    val dotIndex = trimmed.indexOf('.')
+                    val index = trimmed.substring(0, dotIndex).toIntOrNull() ?: 1
+                    val itemText = trimmed.substring(dotIndex + 1).trim()
+                    blocks.add(MdBlock.OrderedListItem(index, itemText))
+                }
+
+                // Blockquote (> text) — merges consecutive quote lines
+                trimmed.startsWith("> ") || trimmed == ">" -> {
+                    flushParagraph()
+                    val quoteLines = StringBuilder()
+                    while (i < lines.size) {
+                        val qLine = lines[i].trim()
+                        if (qLine.startsWith("> ") || qLine == ">") {
+                            if (quoteLines.isNotEmpty()) quoteLines.append("\n")
+                            quoteLines.append(if (qLine == ">") "" else qLine.removePrefix("> "))
+                            i++
+                        } else {
+                            break
+                        }
+                    }
+                    blocks.add(MdBlock.Blockquote(quoteLines.toString().trim()))
+                    i-- // Step back so main loop i++ picks up next line
                 }
 
                 // Horizontal Rule / Divider

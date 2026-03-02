@@ -28,23 +28,23 @@ fun IndexingScreen(viewModel: WizardViewModel) {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(AppStrings.Title.INDEXING_PROJECT, style = MaterialTheme.typography.headlineMedium)
+        Text(AppStrings.Title.INDEXING_PROJECT, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground)
         Spacer(Modifier.height(32.dp))
 
         when (val s = state) {
             is WizardViewModel.IndexingUiState.Idle -> {
-                Text(AppStrings.Message.INDEXING_PREPARING)
+                Text(AppStrings.Message.INDEXING_PREPARING, color = MaterialTheme.colorScheme.onBackground)
                 LinearProgressIndicator()
             }
             is WizardViewModel.IndexingUiState.Progress -> {
                 val filename = s.currentFile.replace("\\", "/").split("/").last()
-                Text(AppStrings.Label.processingFile(filename))
+                Text(AppStrings.Label.processingFile(filename), color = MaterialTheme.colorScheme.onBackground)
                 Spacer(Modifier.height(8.dp))
                 if (s.total > 0) {
                     val progress = s.indexed.toFloat() / s.total.toFloat()
                     LinearProgressIndicator(progress = progress)
                     Spacer(Modifier.height(8.dp))
-                    Text(AppStrings.Label.indexedFiles(s.indexed, s.total))
+                    Text(AppStrings.Label.indexedFiles(s.indexed, s.total), color = MaterialTheme.colorScheme.onBackground)
                 } else {
                     LinearProgressIndicator()
                 }
