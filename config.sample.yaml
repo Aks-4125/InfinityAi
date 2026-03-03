@@ -10,7 +10,7 @@ backend: copilot
 github_token: github_pat_xyz
 
 # Cloud Model (only for "github-models" backend)
-# Example: "gpt-4o", "Llama-3.1-405B-Instruct"
+# Example: "gpt-4o", "Llama-3.1-405B-Instruct"// gpt4, azure todo add
 cloud_model: gpt-4.1
 
 # Local Models (optional overrides)

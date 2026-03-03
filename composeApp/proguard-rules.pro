@@ -24,9 +24,21 @@
 # App Backend - Only keep Serializable data classes, obfuscate logic
 -keep @kotlinx.serialization.Serializable class com.infinityai.backend.** { *; }
 
-# Obfuscation Improvements
--repackageclasses 'a' # Flattens package hierarchy
--allowaccessmodification # Optimizes access for better obfuscation
+# Compose Desktop (CRITICAL)
+# Keep all Compose runtime & UI classes - their bytecode uses patterns
+# that ProGuard's optimizer and obfuscator corrupt (VerifyError).
+-keep class androidx.compose.** { *; }
+-keep class org.jetbrains.skia.** { *; }
+-keep class org.jetbrains.skiko.** { *; }
+
+# Keep the main entry point
+-keep class DesktopAppKt { *; }
+
+# Keep all app UI/backend classes (safe broad rule for desktop)
+-keep class com.infinityai.** { *; }
+
+# Disable optimization - it causes VerifyError on Compose bytecode
+-dontoptimize
 
 # General safety for desktop apps if not strict
 -ignorewarnings
