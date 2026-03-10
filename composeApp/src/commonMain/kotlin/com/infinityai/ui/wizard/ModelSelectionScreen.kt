@@ -119,46 +119,22 @@ fun ModelSelectionScreen(viewModel: WizardViewModel) {
             // Action Area
             when (ollamaStatus) {
                 is OllamaStatus.DownloadingModel -> {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(AppStrings.Label.DOWNLOADING_MODELS, color = MaterialTheme.colorScheme.onSurface)
-                        Spacer(Modifier.height(16.dp))
-                        
-                        var jsonString by remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
-                        
-                        androidx.compose.runtime.LaunchedEffect(Unit) {
-                            try {
-                                // Using string path API
-                                val bytes = Res.readBytes("files/progress.json")
-                                jsonString = bytes.decodeToString()
-                            } catch (e: Exception) {
-                                e.printStackTrace()
+                    val downloadFilename by viewModel.downloadFilename.collectAsState()
+                    val downloadLocation by viewModel.downloadLocation.collectAsState()
+
+                    com.infinityai.ui.component.DownloadProgressCard(
+                        progress = downloadProgress.toFloat(),
+                        message = downloadMessage.ifBlank { AppStrings.Label.DOWNLOADING_MODELS },
+                        filename = downloadFilename,
+                        downloadPath = downloadLocation,
+                        cancelButton = if (downloadProgress > 0.0 && downloadProgress < 1.0) {
+                            {
+                                GlassButton(onClick = { viewModel.cancelModelDownload() }) {
+                                    Text("Cancel Download", style = com.infinityai.ui.theme.GlassTypography.labelLarge, color = MaterialTheme.colorScheme.error)
+                                }
                             }
-                        }
-
-                        if (jsonString != null) {
-                            val composition by rememberLottieComposition(
-                                LottieCompositionSpec.JsonString(jsonString!!)
-                            )
-
-                            Image(
-                                painter = rememberLottiePainter(
-                                    composition = composition,
-                                    progress = downloadProgress.toFloat(), 
-                                ),
-                                contentDescription = "Download Progress",
-                                modifier = Modifier.size(200.dp)
-                            )
-                        } else {
-                             CircularProgressIndicator()
-                        }
-
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            downloadMessage,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface 
-                        )
-                    }
+                        } else null
+                    )
                 }
                 is OllamaStatus.Running -> {
                     // Download Complete / Ready

@@ -14,7 +14,7 @@ github_token: github_pat_xyz
 cloud_model: gpt-4.1
 
 # Local Models (optional overrides)
-ollama_chat_model: qwen3:8b
+ollama_chat_model: qwen3.5:9b
 ollama_embedding_model: qwen3-embedding:0.6b
 
 # Security

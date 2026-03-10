@@ -75,24 +75,57 @@ fun OllamaSetupScreen(viewModel: WizardViewModel) {
                     }
                 }
                 is OllamaStatus.Installing -> {
-                    CircularProgressIndicator()
-                    Spacer(Modifier.height(16.dp))
-                    Text(AppStrings.Message.OLLAMA_STARTING, color = MaterialTheme.colorScheme.onSurface)
+                    // Show download/launch progress
+                    val downloadProgress by viewModel.downloadProgress.collectAsState()
+                    val downloadMessage by viewModel.downloadMessage.collectAsState()
+                    val downloadFilename by viewModel.downloadFilename.collectAsState()
+                    val downloadLocation by viewModel.downloadLocation.collectAsState()
+
+                    com.infinityai.ui.component.DownloadProgressCard(
+                        progress = downloadProgress.toFloat(),
+                        message = downloadMessage.ifBlank { AppStrings.Message.OLLAMA_STARTING },
+                        filename = downloadFilename,
+                        downloadPath = downloadLocation,
+                        cancelButton = if (downloadProgress > 0.0 && downloadProgress < 1.0) {
+                            {
+                                GlassButton(onClick = { viewModel.cancelOllamaDownload() }) {
+                                    Text("Cancel Download", style = GlassTypography.labelLarge, color = MaterialTheme.colorScheme.error)
+                                }
+                            }
+                        } else null
+                    )
                 }
                 is OllamaStatus.NotInstalled -> {
-                    Text(AppStrings.Message.OLLAMA_NOT_FOUND_SYSTEM, color = MaterialTheme.colorScheme.error)
-                    Spacer(Modifier.height(8.dp))
-                    GlassButton(onClick = {
-                        try {
-                            java.awt.Desktop.getDesktop().browse(java.net.URI("https://ollama.com/download"))
-                        } catch (e: Exception) {
-                            e.printStackTrace()
+                    if (com.infinityai.platform.FeatureDriver.shouldUseBundledOllama) {
+                        // Bundled mode: auto-download
+                        Text(
+                            "Ollama engine not found. Click below to auto-download and set up.",
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(Modifier.height(16.dp))
+                        GlassButton(onClick = { viewModel.startOllama() }) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Download, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface)
+                                Spacer(Modifier.width(8.dp))
+                                Text("Auto-Setup Ollama", style = GlassTypography.labelLarge)
+                            }
                         }
-                    }) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Download, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface)
-                            Spacer(Modifier.width(8.dp))
-                            Text(AppStrings.Action.DOWNLOAD_INSTALLER, style = GlassTypography.labelLarge)
+                    } else {
+                        // Legacy: open browser to download
+                        Text(AppStrings.Message.OLLAMA_NOT_FOUND_SYSTEM, color = MaterialTheme.colorScheme.error)
+                        Spacer(Modifier.height(8.dp))
+                        GlassButton(onClick = {
+                            try {
+                                java.awt.Desktop.getDesktop().browse(java.net.URI("https://ollama.com/download"))
+                            } catch (e: Exception) {
+                                e.printStackTrace()
+                            }
+                        }) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Download, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface)
+                                Spacer(Modifier.width(8.dp))
+                                Text(AppStrings.Action.DOWNLOAD_INSTALLER, style = GlassTypography.labelLarge)
+                            }
                         }
                     }
                     Spacer(Modifier.height(16.dp))

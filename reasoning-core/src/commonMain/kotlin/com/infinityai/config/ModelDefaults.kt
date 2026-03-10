@@ -8,7 +8,7 @@ package com.infinityai.config
  */
 object ModelDefaults {
     /** Default Ollama chat model. */
-    const val CHAT_MODEL = "qwen3:8b"
+    const val CHAT_MODEL = "qwen3.5:9b"
 
     /** Default Ollama embedding model. */
     const val EMBEDDING_MODEL = "qwen3-embedding:0.6b"
@@ -20,7 +20,7 @@ object ModelDefaults {
      *
      * Add or remove entries here as new reasoning models are introduced.
      */
-    val THINKING_PREFIXES = listOf("qwen3", "deepseek-r1")
+    val THINKING_PREFIXES = listOf("qwen3")
 
     /** Check whether a model ID supports thinking mode. */
     fun supportsThinking(modelId: String): Boolean =

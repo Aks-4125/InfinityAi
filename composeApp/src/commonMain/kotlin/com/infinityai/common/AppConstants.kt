@@ -2,7 +2,12 @@ package com.infinityai.common
 
 object AppConstants {
     const val OLLAMA_PORT = 11434
+    const val OLLAMA_FALLBACK_PORT = 11435
     const val OLLAMA_BASE_URL = "http://localhost:$OLLAMA_PORT"
+    
+    // Bundled Ollama health poll timing
+    const val OLLAMA_HEALTH_POLL_INTERVAL_MS = 500L
+    const val OLLAMA_HEALTH_POLL_TIMEOUT_MS = 15_000L
     
     const val MIN_DISK_SPACE_BYTES = 10L * 1024 * 1024 * 1024 // 10 GB
     

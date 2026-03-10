@@ -1,6 +1,9 @@
 package com.infinityai.platform
 
 object FeatureDriver {
+    // Feature: Auto-download and launch Ollama (skip manual install/setup)
+    const val shouldUseBundledOllama: Boolean = true
+
     // Feature: Select and Open a whole project directory
     const val shouldEnableProjectSelection: Boolean = true
 

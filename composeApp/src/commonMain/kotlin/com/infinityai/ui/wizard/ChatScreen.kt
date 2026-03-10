@@ -579,18 +579,25 @@ fun ChatScreenContent(
                     // Messages Area
                     Box(modifier = Modifier.weight(1f).padding(bottom = 16.dp)) {
                         val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+                        val lastMessageText = chatHistory.lastOrNull { !it.isUser }?.content ?: ""
 
-                        LaunchedEffect(chatHistory.size, isAnswerLoading) {
-                            if (chatHistory.isNotEmpty() || isAnswerLoading) {
-                                // Scroll to the very bottom (history + loading item)
-                                // We use a safe massive index or count
-                                listState.animateScrollToItem(Int.MAX_VALUE)
+                        LaunchedEffect(chatHistory.size, isAnswerLoading, lastMessageText.length) {
+                            val itemCount = chatHistory.size + if (isAnswerLoading) 1 else 0
+                            if (itemCount > 0) {
+                                // Only auto-scroll if the user is already near the bottom
+                                // (i.e., they haven't manually scrolled up to read past history)
+                                val visibleItemsInfo = listState.layoutInfo.visibleItemsInfo
+                                val lastVisibleItemIndex = visibleItemsInfo.lastOrNull()?.index ?: 0
+                                // If the last visible item is the last or second-to-last item, keep scrolling down
+                                if (lastVisibleItemIndex >= itemCount - 2 || listState.firstVisibleItemIndex == 0 && itemCount <= visibleItemsInfo.size) {
+                                    listState.animateScrollToItem(itemCount - 1)
+                                }
                             }
                         }
 
                         LazyColumn(
                             state = listState,
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier.fillMaxSize().padding(end = 12.dp), // Padding for scrollbar
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             items(chatHistory) { message ->
@@ -648,6 +655,21 @@ fun ChatScreenContent(
                                     }
                                 }
                             }
+                        }
+                        
+                        // Glassmorphism Scrollbar
+                        androidx.compose.runtime.CompositionLocalProvider(
+                            androidx.compose.foundation.LocalScrollbarStyle provides androidx.compose.foundation.defaultScrollbarStyle().copy(
+                                hoverColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
+                                unhoverColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f),
+                                shape = RoundedCornerShape(4.dp),
+                                hoverDurationMillis = 300
+                            )
+                        ) {
+                            androidx.compose.foundation.VerticalScrollbar(
+                                adapter = androidx.compose.foundation.rememberScrollbarAdapter(listState),
+                                modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight()
+                            )
                         }
                     }
 

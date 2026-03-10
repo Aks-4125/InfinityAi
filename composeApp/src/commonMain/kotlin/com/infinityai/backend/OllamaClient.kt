@@ -373,4 +373,14 @@ class OllamaClient {
         
         throw lastException ?: Exception("Failed to generate embeddings after $maxRetries attempts")
     }
+
+    /**
+     * Closes the underlying HTTP client, releasing all connections and threads.
+     * Call this on app exit.
+     */
+    fun close() {
+        try {
+            client.close()
+        } catch (_: Exception) {}
+    }
 }

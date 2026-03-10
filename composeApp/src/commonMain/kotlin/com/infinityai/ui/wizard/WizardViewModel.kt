@@ -1,14 +1,36 @@
 package com.infinityai.ui.wizard
 
+import com.infinityai.backend.GpuDetector
+import com.infinityai.backend.GpuType
 import com.infinityai.backend.OllamaClient
+import com.infinityai.backend.OllamaDownloadState
+import com.infinityai.backend.OllamaDownloader
 import com.infinityai.backend.OllamaManager
 import com.infinityai.backend.indexing.IndexingService
 import com.infinityai.backend.indexing.IndexingStatus
 import com.infinityai.backend.indexing.VectorDatabase
+import com.infinityai.common.AppConstants
+import com.infinityai.common.AppStrings
+import com.infinityai.config.AppConfig
+import com.infinityai.config.BackendType
+import com.infinityai.config.ModelDefaults
 import com.infinityai.domain.FileEvent
+import com.infinityai.domain.ProjectWorkspace
+import com.infinityai.orchestration.QueryOrchestrator
+import com.infinityai.platform.FeatureDriver
+import com.infinityai.platform.PlatformStorage
+import com.infinityai.prompt.ConversationTurn
+import com.infinityai.prompt.QueryMode
+import com.infinityai.reasoning.GitHubModelsBackend
+import com.infinityai.reasoning.OllamaBackend
+import com.infinityai.reasoning.OllamaEmbeddingProvider
+import com.infinityai.reasoning.ReasoningEngine
+import com.infinityai.retrieval.HybridRetriever
 import com.infinityai.ui.component.FileNode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -16,39 +38,39 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.InternalSerializationApi
-import kotlinx.serialization.builtins.MapSerializer
-import kotlinx.serialization.builtins.serializer
-import kotlinx.serialization.json.JsonObject
 import kotlin.math.absoluteValue
 import kotlin.math.pow
-import com.infinityai.common.AppStrings
-import com.infinityai.common.AppConstants
-import com.infinityai.domain.ProjectWorkspace
-import com.infinityai.platform.PlatformStorage
-import kotlinx.coroutines.Job
-import kotlinx.serialization.decodeFromString
-import kotlinx.serialization.encodeToString
-// Cloud Reasoning Architecture
-import com.infinityai.domain.*
-import com.infinityai.prompt.PromptRenderer
-import com.infinityai.reasoning.*
-import com.infinityai.orchestration.*
-import com.infinityai.retrieval.HybridRetriever
-import com.infinityai.reasoning.GitHubModelsBackend
-import com.infinityai.config.AppConfig
-import com.infinityai.config.BackendType
-import com.infinityai.config.ModelDefaults
-import com.infinityai.prompt.ConversationTurn
-import com.infinityai.prompt.QueryMode
 
 
 @OptIn(InternalSerializationApi::class)
 class WizardViewModel {
     private val scope = CoroutineScope(Dispatchers.Main)
 
+    /**
+     * Cleanup resources on app exit.
+     * Stops bundled Ollama process tree, closes HTTP clients,
+     * cancels all coroutines, and hints GC.
+     */
+    fun cleanup() {
+        // 1. Cancel all coroutine children first
+        scope.cancel()
+
+        // 2. Stop bundled Ollama process tree (taskkill /F /T on Windows)
+        ollamaManager.stopBundled()
+
+        // 3. Close the Ktor HTTP client (releases connection pool & threads)
+        ollamaClient.close()
+
+        // 4. Stop file watcher
+        fileWatcherService.stopWatching()
+
+        // 5. Hint JVM to release memory
+        System.gc()
+    }
+
     // Services
     private val workspaceRepository = com.infinityai.data.WorkspaceRepository()
-    
+
     // Config Imports
     // import com.infinityai.common.AppStrings // Added via package import or direct usage if I add import line
 
@@ -84,15 +106,18 @@ class WizardViewModel {
 
     private val ollamaManager = OllamaManager()
     private val ollamaClient = OllamaClient()
+
     // Config — must be declared before fields that reference it
     private var appConfig: AppConfig = AppConfig()
+
     // CopilotBackend removed - using GitHubModelsBackend for GitHub ecosystem
     private var githubModelsBackend: GitHubModelsBackend? = null
 
     // Cloud Reasoning Architecture
     // These are re-created in loadAndApplyConfig with config-driven model names
     private var ollamaBackend = OllamaBackend(ollamaClient, appConfig.ollamaChatModel)
-    private var ollamaEmbeddingProvider = OllamaEmbeddingProvider(ollamaClient, appConfig.ollamaEmbeddingModel)
+    private var ollamaEmbeddingProvider =
+        OllamaEmbeddingProvider(ollamaClient, appConfig.ollamaEmbeddingModel)
     private val reasoningEngine = ReasoningEngine(
         activeBackend = ollamaBackend
     )
@@ -102,9 +127,9 @@ class WizardViewModel {
     )
 
     // Dynamic Backend State
-    private var vectorDb: com.infinityai.backend.indexing.VectorDatabase? = null
-    private var indexingService: com.infinityai.backend.indexing.IndexingService? = null
-    private var currentWorkspace: com.infinityai.domain.ProjectWorkspace? = null
+    private var vectorDb: VectorDatabase? = null
+    private var indexingService: IndexingService? = null
+    private var currentWorkspace: ProjectWorkspace? = null
 
     private val _currentStep = MutableStateFlow(WizardStep.Welcome)
     val currentStep = _currentStep.asStateFlow()
@@ -120,40 +145,48 @@ class WizardViewModel {
     val isModelPreloaded = _isModelPreloaded.asStateFlow()
 
     // Workspace State
-    private val _workspaces = MutableStateFlow<List<com.infinityai.domain.ProjectWorkspace>>(emptyList())
+    private val _workspaces = MutableStateFlow<List<ProjectWorkspace>>(emptyList())
     val workspaces = _workspaces.asStateFlow()
 
     // Feature Flag: Status Indicator
     val isStatusIndicatorEnabled = MutableStateFlow(true)
-    
-    private val _selectedWorkspace = MutableStateFlow<com.infinityai.domain.ProjectWorkspace?>(null)
+
+    private val _selectedWorkspace = MutableStateFlow<ProjectWorkspace?>(null)
     val selectedWorkspace = _selectedWorkspace.asStateFlow()
 
-    fun selectWorkspace(workspace: com.infinityai.domain.ProjectWorkspace) {
+    fun selectWorkspace(workspace: ProjectWorkspace) {
         _selectedWorkspace.value = workspace
     }
+
+    // GPU Type state (detected on init)
+    private val _gpuType = MutableStateFlow(GpuType.CPU_ONLY)
+    val gpuType = _gpuType.asStateFlow()
 
     init {
         log("App started. Initializing...")
 
         scope.launch(Dispatchers.IO) {
             // 1. Load Workspaces
-            val savedWorkspaces = workspaceRepository.getWorkspaces().sortedByDescending { it.lastOpened }
+            val savedWorkspaces =
+                workspaceRepository.getWorkspaces().sortedByDescending { it.lastOpened }
             _workspaces.value = savedWorkspaces
 
             // 2. Preload Config (Global or Last Project)
-            // Strategy: Use last opened project's config as "global" preference for now
             val lastProject = savedWorkspaces.firstOrNull()
-            val configRoot = lastProject?.rootPath ?: "." 
-            
+            val configRoot = lastProject?.rootPath ?: "."
+
             log("Preloading config from: $configRoot")
             loadAndApplyConfig(configRoot)
 
-            // 3. Trigger Warmup if Ollama
+            // 3. Auto-setup Ollama (bundled mode)
             if (appConfig.activeBackend == BackendType.OLLAMA) {
-                log("Backend is Ollama. Triggering warmup...")
-                checkOllamaService() // Ensure service is running
-                preloadModelAndCheckHealth() // Warmup model
+                if (FeatureDriver.shouldUseBundledOllama) {
+                    autoSetupOllama()
+                } else {
+                    log("Backend is Ollama (legacy mode). Triggering warmup...")
+                    checkOllamaService()
+                    preloadModelAndCheckHealth()
+                }
             }
         }
 
@@ -185,20 +218,20 @@ class WizardViewModel {
             while (true) {
                 if (isStatusIndicatorEnabled.value) {
                     val isRunning = ollamaManager.isOllamaRunning()
-                    
+
                     if (isRunning) {
-                         if (_ollamaStatus.value != OllamaStatus.Running) {
-                             _ollamaStatus.value = OllamaStatus.Running
-                         }
-                         kotlinx.coroutines.delay(60000) // 1 minute
+                        if (_ollamaStatus.value != OllamaStatus.Running) {
+                            _ollamaStatus.value = OllamaStatus.Running
+                        }
+                        kotlinx.coroutines.delay(60000) // 1 minute
                     } else {
-                         if (_ollamaStatus.value != OllamaStatus.NotRunning) {
-                             _ollamaStatus.value = OllamaStatus.NotRunning
-                         }
-                         kotlinx.coroutines.delay(5000) // 5 seconds
+                        if (_ollamaStatus.value != OllamaStatus.NotRunning) {
+                            _ollamaStatus.value = OllamaStatus.NotRunning
+                        }
+                        kotlinx.coroutines.delay(5000) // 5 seconds
                     }
                 } else {
-                     kotlinx.coroutines.delay(5000)
+                    kotlinx.coroutines.delay(5000)
                 }
             }
         }
@@ -213,18 +246,23 @@ class WizardViewModel {
                     return
                 }
 
-                _currentStep.value = WizardStep.OllamaSetup
-                // checkOllamaService() // Polling loop handles this now, but we can double check
-                if (_ollamaStatus.value == OllamaStatus.Running) {
-                    // Already running, maybe just ensure model availability?
-                    // Let's keep existing logic but acknowledge polling
+                // Bundled mode: skip OllamaSetup if Ollama is already running
+                if (FeatureDriver.shouldUseBundledOllama && _ollamaStatus.value == OllamaStatus.Running) {
+                    _currentStep.value = WizardStep.ModelSelection
+                    checkSelectedModelAvailability()
+                    return
                 }
-                checkOllamaService() // Trigger explicit check (warmup potential)
+
+                // Fallback: show manual setup screen
+                _currentStep.value = WizardStep.OllamaSetup
+                checkOllamaService()
             }
+
             WizardStep.OllamaSetup -> {
                 _currentStep.value = WizardStep.ModelSelection
                 checkSelectedModelAvailability()
             }
+
             WizardStep.ModelSelection -> _currentStep.value = WizardStep.ProjectSelection
             WizardStep.ProjectSelection -> _currentStep.value = WizardStep.Indexing
             else -> {}
@@ -234,7 +272,15 @@ class WizardViewModel {
     fun previousStep() {
         when (_currentStep.value) {
             WizardStep.OllamaSetup -> _currentStep.value = WizardStep.Welcome
-            WizardStep.ModelSelection -> _currentStep.value = WizardStep.OllamaSetup
+            WizardStep.ModelSelection -> {
+                // If bundled mode skipped OllamaSetup, go back to Welcome
+                if (FeatureDriver.shouldUseBundledOllama && appConfig.activeBackend == BackendType.OLLAMA) {
+                    _currentStep.value = WizardStep.Welcome
+                } else {
+                    _currentStep.value = WizardStep.OllamaSetup
+                }
+            }
+
             WizardStep.ProjectSelection -> {
                 if (appConfig.activeBackend != BackendType.OLLAMA) {
                     _currentStep.value = WizardStep.Welcome
@@ -242,8 +288,8 @@ class WizardViewModel {
                     _currentStep.value = WizardStep.ModelSelection
                 }
             }
+
             WizardStep.Indexing -> _currentStep.value = WizardStep.ProjectSelection
-            // Chat - usually no back from Chat to Indexing, maybe? Let's leave it for now.
             else -> {}
         }
     }
@@ -256,13 +302,13 @@ class WizardViewModel {
         // Auto-set thinking toggle based on model capability
         _thinkingEnabled.value = ModelDefaults.supportsThinking(modelId)
         checkSelectedModelAvailability()
-        
+
         // If we're already in chat, preload the new model
         if (_currentStep.value == WizardStep.Chat) {
             preloadModelAndCheckHealth()
         }
     }
-    
+
     fun setContextWindowSize(size: Int) {
         _contextWindowSize.value = size
         _userHasSetContextWindow = true // User explicitly changed via slider
@@ -291,7 +337,7 @@ class WizardViewModel {
                 if (!ollamaManager.isOllamaRunning()) {
                     _ollamaStatus.value = OllamaStatus.NotRunning
                 } else {
-                     // Service running but call failed? Maybe just ModelMissing to force retry/download flow
+                    // Service running but call failed? Maybe just ModelMissing to force retry/download flow
                     _ollamaStatus.value = OllamaStatus.ModelMissing
                 }
             }
@@ -314,10 +360,12 @@ class WizardViewModel {
             }
         }
     }
-    
+
     // Legacy checkOllama replaced by checkOllamaService for step 1
     // and specific model checks for step 2.
-    private fun checkOllama() { checkOllamaService() }
+    private fun checkOllama() {
+        checkOllamaService()
+    }
 
 
     // Model names — driven by AppConfig (config.yaml), updated in loadAndApplyConfig
@@ -329,10 +377,10 @@ class WizardViewModel {
     // Configurable Settings
     private val _availableModels = listOf(
         ModelOption(
-            id = "qwen3:8b",
-            name = "Qwen3 8B",
-            description = "Reasoning + coding with thinking mode support.",
-            size = "~4.9GB",
+            id = "qwen3.5:9b",
+            name = "Qwen3.5 9B",
+            description = "Latest reasoning + coding with thinking mode.",
+            size = "~5.5GB",
             recommendedFor = "General tasks with reasoning",
             licenseName = "Apache 2.0",
             licenseDescription = "Permissive license allowing commercial use and modification."
@@ -345,49 +393,18 @@ class WizardViewModel {
             recommendedFor = "Complex reasoning & large codebases",
             licenseName = "Apache 2.0",
             licenseDescription = "Permissive license allowing commercial use and modification."
-        ),
-        ModelOption(
-            id = "deepseek-r1:8b",
-            name = "DeepSeek-R1 8B",
-            description = "Fast reasoning, low resource usage.",
-            size = "~4.7GB",
-            recommendedFor = "Laptops & standard machines",
-            licenseName = "MIT License",
-            licenseDescription = "Permissive license allowing commercial use and modification."
-        ),
-        ModelOption(
-            id = "deepseek-r1:14b",
-            name = "DeepSeek-R1 14B",
-            description = "Stronger reasoning and explanations.",
-            size = "~9GB",
-            recommendedFor = "Workstations & large codebases",
-            licenseName = "MIT License",
-            licenseDescription = "Permissive license allowing commercial use and modification."
-        ),
-        ModelOption(
-            id = "qwen2.5-coder:7b",
-            name = "Qwen2.5-Coder 7B",
-            description = "Faster responses with lower resource usage.",
-            size = "~4.7GB",
-            recommendedFor = "General coding tasks",
-            licenseName = "Qwen License",
-            licenseDescription = "Community license. Free for research & commercial use (<100M MAU)."
-        ),
-        ModelOption(
-            id = "qwen2.5-coder:14b",
-            name = "Qwen2.5-Coder 14B",
-            description = "Optimized for large codebases and refactoring.",
-            size = "~9GB",
-            recommendedFor = "Multi-module projects",
-            licenseName = "Qwen License",
-            licenseDescription = "Community license. Free for research & commercial use (<100M MAU)."
         )
     )
     val availableModels = _availableModels // Expose as list directly or state flow if dynamic
 
-    private val _selectedChatModel = MutableStateFlow(appConfig.ollamaChatModel)
+    private val _selectedChatModel = MutableStateFlow(
+        if (_availableModels.any { it.id == appConfig.ollamaChatModel }) 
+            appConfig.ollamaChatModel 
+        else 
+            ModelDefaults.CHAT_MODEL
+    )
     val selectedChatModel = _selectedChatModel.asStateFlow()
-    
+
     private val _contextWindowSize = MutableStateFlow(appConfig.contextWindowSize)
     val contextWindowSize = _contextWindowSize.asStateFlow()
     private var _userHasSetContextWindow = false
@@ -403,7 +420,6 @@ class WizardViewModel {
     fun toggleThinking() {
         _thinkingEnabled.value = !_thinkingEnabled.value
     }
-    
 
 
     // Download Progress
@@ -413,13 +429,34 @@ class WizardViewModel {
     private val _downloadMessage = MutableStateFlow("")
     val downloadMessage = _downloadMessage.asStateFlow()
 
+    private val _downloadFilename = MutableStateFlow("")
+    val downloadFilename = _downloadFilename.asStateFlow()
+
+    private val _downloadLocation = MutableStateFlow("")
+    val downloadLocation = _downloadLocation.asStateFlow()
+
+    private var ollamaDownloadJob: Job? = null
+
+    fun cancelOllamaDownload() {
+        ollamaDownloadJob?.cancel()
+        _downloadMessage.value = "Download cancelled."
+        _ollamaStatus.value = OllamaStatus.NotInstalled
+    }
+    private var modelDownloadJob: Job? = null
+
+    fun cancelModelDownload() {
+        modelDownloadJob?.cancel()
+        _downloadMessage.value = "Download cancelled."
+        _ollamaStatus.value = OllamaStatus.NotRunning // Reset so user can try again
+    }
+
     fun downloadModel() {
-        scope.launch {
+        modelDownloadJob = scope.launch(Dispatchers.IO) {
             _ollamaStatus.value = OllamaStatus.DownloadingModel
 
             // 0. Pre-flight Disk Check
-            val appDir = com.infinityai.platform.PlatformStorage.getAppDataDir()
-            val freeBytes = com.infinityai.platform.PlatformStorage.getUsableSpace(appDir)
+            val appDir = PlatformStorage.getAppDataDir()
+            val freeBytes = PlatformStorage.getUsableSpace(appDir)
             if (freeBytes < AppConstants.MIN_DISK_SPACE_BYTES) {
                 val freeGb = freeBytes / (1024 * 1024 * 1024)
                 val msg = AppStrings.Message.insufficientDiskSpace(freeGb)
@@ -430,7 +467,9 @@ class WizardViewModel {
             }
 
             // 1. Download Embedding Model
-            _downloadMessage.value = "Downloading embedding model ($modelEmbedding)..."
+            _downloadFilename.value = modelEmbedding
+            _downloadLocation.value = "Ollama models repository"
+            _downloadMessage.value = "Downloading embedding model…"
             _downloadProgress.value = 0.0
 
             var nomicSuccess = false
@@ -440,28 +479,35 @@ class WizardViewModel {
                 // but let's check tags first to skip 100% if present.
                 val tags = ollamaClient.getTags()
                 if (tags.any { it.contains(modelEmbedding) }) {
-                   nomicSuccess = true
-                   log("$modelEmbedding already exists.")
+                    nomicSuccess = true
+                    log("$modelEmbedding already exists.")
                 } else {
                     ollamaClient.pullModelProgress(modelEmbedding).collect { progress ->
                         when (progress) {
                             is com.infinityai.backend.PullProgress.Downloading -> {
                                 _downloadProgress.value = progress.progress
-                                val stats = formatDownloadProgress(progress.completedBytes, progress.totalBytes)
+                                val stats = formatDownloadProgress(
+                                    progress.completedBytes,
+                                    progress.totalBytes
+                                )
                                 val percent = (progress.progress * 100).toInt()
                                 _downloadMessage.value = "$percent% ($stats)"
                             }
+
                             is com.infinityai.backend.PullProgress.Completed -> {
                                 nomicSuccess = true
                                 _downloadProgress.value = 1.0
                                 _downloadMessage.value = "Download complete!"
                             }
+
                             is com.infinityai.backend.PullProgress.Status -> {
                                 _downloadMessage.value = "Status: ${progress.status}"
                             }
+
                             is com.infinityai.backend.PullProgress.Error -> {
                                 log("Error downloading $modelEmbedding: ${progress.message}")
                                 _downloadMessage.value = "Error: ${progress.message}"
+                                _downloadFilename.value = ""
                             }
                         }
                     }
@@ -472,49 +518,247 @@ class WizardViewModel {
 
             // 2. Download Selected Chat Model
             val chatModel = _selectedChatModel.value
-            _downloadMessage.value = "Downloading chat model ($chatModel)..."
+            _downloadFilename.value = chatModel
+            _downloadLocation.value = "Ollama models repository"
+            _downloadMessage.value = "Downloading chat model…"
             _downloadProgress.value = 0.0
 
             var chatModelSuccess = false
             try {
-               val tags = ollamaClient.getTags()
-               if (tags.any { it.contains(chatModel) }) {
-                   chatModelSuccess = true
-                   log("$chatModel already exists.")
-               } else {
-                   ollamaClient.pullModelProgress(chatModel).collect { progress ->
-                       when (progress) {
-                           is com.infinityai.backend.PullProgress.Downloading -> {
-                               _downloadProgress.value = progress.progress
-                               val stats = formatDownloadProgress(progress.completedBytes, progress.totalBytes)
-                               val percent = (progress.progress * 100).toInt()
-                               _downloadMessage.value = "$percent% ($stats)"
-                           }
-                           is com.infinityai.backend.PullProgress.Completed -> {
-                               chatModelSuccess = true
-                               _downloadProgress.value = 1.0
-                           }
-                           is com.infinityai.backend.PullProgress.Status -> {
-                               _downloadMessage.value = "Status: ${progress.status}"
-                           }
-                           is com.infinityai.backend.PullProgress.Error -> {
-                               log("Error downloading $chatModel: ${progress.message}")
-                               _downloadMessage.value = "Error: ${progress.message}"
-                           }
-                       }
-                   }
-               }
+                val tags = ollamaClient.getTags()
+                if (tags.any { it.contains(chatModel) }) {
+                    chatModelSuccess = true
+                    log("$chatModel already exists.")
+                } else {
+                    ollamaClient.pullModelProgress(chatModel).collect { progress ->
+                        when (progress) {
+                            is com.infinityai.backend.PullProgress.Downloading -> {
+                                _downloadProgress.value = progress.progress
+                                val stats = formatDownloadProgress(
+                                    progress.completedBytes,
+                                    progress.totalBytes
+                                )
+                                val percent = (progress.progress * 100).toInt()
+                                _downloadMessage.value = "$percent% ($stats)"
+                            }
+
+                            is com.infinityai.backend.PullProgress.Completed -> {
+                                chatModelSuccess = true
+                                _downloadProgress.value = 1.0
+                            }
+
+                            is com.infinityai.backend.PullProgress.Status -> {
+                                _downloadMessage.value = "Status: ${progress.status}"
+                            }
+
+                            is com.infinityai.backend.PullProgress.Error -> {
+                                log("Error downloading $chatModel: ${progress.message}")
+                                _downloadMessage.value = "Error: ${progress.message}"
+                                _downloadFilename.value = ""
+                            }
+                        }
+                    }
+                }
             } catch (e: Exception) {
                 log("Error downloading $chatModel: ${e.message}")
             }
 
             if (nomicSuccess && chatModelSuccess) {
+                _downloadFilename.value = ""
                 _ollamaStatus.value = OllamaStatus.Running
             } else {
+                _downloadFilename.value = ""
                 _ollamaStatus.value = OllamaStatus.ModelMissing // Or Error state
-                // Keep the error message visible
             }
         }
+    }
+
+    private val isOllamaSettingUp = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /**
+     * Auto-setup flow for bundled Ollama mode:
+     * 1. Detect GPU type
+     * 2. Check if external Ollama is already running → reuse it
+     * 3. Download binary if not already downloaded
+     * 4. Launch process via OllamaManager.startBundled()
+     * 5. Health poll (500ms × 30 = 15s timeout)
+     * 6. Preload model into memory (warmup gate)
+     */
+    private suspend fun autoSetupOllama() {
+        if (!isOllamaSettingUp.compareAndSet(false, true)) {
+            log("[AUTO-SETUP] Already in progress — skipping duplicate call.")
+            return
+        }
+
+        log("[AUTO-SETUP] Starting bundled Ollama auto-setup…")
+
+        // 1. Detect GPU
+        val gpu = GpuDetector.detect()
+        _gpuType.value = gpu
+        log("[AUTO-SETUP] Detected GPU: $gpu")
+
+        // 2. Check if Ollama is already running externally
+        if (ollamaManager.isOllamaRunning()) {
+            log("[AUTO-SETUP] External Ollama already running — reusing.")
+            _ollamaStatus.value = OllamaStatus.Running
+            preloadModelAndCheckHealth()
+            isOllamaSettingUp.set(false)
+            return
+        }
+
+        // 2b. Check if we already launched the bundled process (e.g. from a prior call)
+        if (ollamaManager.isBundledProcessRunning()) {
+            log("[AUTO-SETUP] Bundled Ollama process already running — polling health.")
+            _ollamaStatus.value = OllamaStatus.Installing
+            _downloadMessage.value = "Starting AI engine…"
+            launchOllamaAndPollHealthOnly()
+            isOllamaSettingUp.set(false)
+            return
+        }
+
+        // 3. Download if needed
+        if (!OllamaDownloader.isAlreadyDownloaded()) {
+            log("[AUTO-SETUP] Ollama binary not found. Downloading…")
+            _ollamaStatus.value = OllamaStatus.Installing
+            _downloadMessage.value = "Downloading Ollama engine…"
+            _downloadProgress.value = 0.0
+            
+            // Expose the download directory to the UI
+            val appDir = PlatformStorage.getAppDataDir()
+            _downloadLocation.value = "$appDir/ollama"
+
+            // Guard stays true — only the download job's finally resets it
+            ollamaDownloadJob = scope.launch {
+                try {
+                    OllamaDownloader.download(gpu).collect { state ->
+                        when (state) {
+                            is OllamaDownloadState.Downloading -> {
+                                _downloadProgress.value = state.progress.toDouble()
+                                _downloadMessage.value = state.message
+                                _downloadFilename.value = state.filename
+                            }
+
+                            is OllamaDownloadState.Extracting -> {
+                                _downloadMessage.value = "Extracting ${_downloadFilename.value}…"
+                                _downloadProgress.value = 0.9
+                                // Keep filename visible — don't blank it (avoids layout flicker)
+                            }
+
+                            is OllamaDownloadState.Completed -> {
+                                _downloadProgress.value = 1.0
+                                _downloadMessage.value = "Download complete!"
+                                // Keep filename visible — don't blank it (avoids layout flicker)
+                                log("[AUTO-SETUP] Ollama binary downloaded successfully.")
+                            }
+
+                            is OllamaDownloadState.Error -> {
+                                log("[AUTO-SETUP] Download failed: ${state.message}")
+                                _downloadMessage.value = "Download failed: ${state.message}"
+                                _downloadFilename.value = ""
+                                _ollamaStatus.value = OllamaStatus.NotInstalled
+                                return@collect
+                            }
+
+                            else -> {}
+                        }
+                    }
+                    
+                    // Proceed to step 4 only when download completes successfully
+                    launchOllamaAndPollHealth(gpu)
+                    
+                } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) {
+                        log("[AUTO-SETUP] Download cancelled by user.")
+                        throw e // Let coroutines handle cancellation naturally
+                    } else {
+                        log("[AUTO-SETUP] Download error: ${e.message}")
+                        _downloadMessage.value = "Error: ${e.message}"
+                        _ollamaStatus.value = OllamaStatus.NotInstalled
+                    }
+                } finally {
+                    isOllamaSettingUp.set(false)
+                }
+            }
+            return  // download job handles the rest asynchronously
+        }
+
+        // 4. Launch bundled Ollama directly if already downloaded
+        try {
+            launchOllamaAndPollHealth(gpu)
+            log("[AUTO-SETUP] Auto-setup complete.")
+        } finally {
+            isOllamaSettingUp.set(false)
+        }
+    }
+
+    /**
+     * Polls health only — used when the bundled process is already running
+     * but we need to wait for it to become responsive.
+     */
+    private suspend fun launchOllamaAndPollHealthOnly() {
+        val pollStartMs = System.currentTimeMillis()
+        var healthy = false
+        while (System.currentTimeMillis() - pollStartMs < AppConstants.OLLAMA_HEALTH_POLL_TIMEOUT_MS) {
+            if (ollamaClient.checkHealth()) {
+                healthy = true
+                break
+            }
+            kotlinx.coroutines.delay(AppConstants.OLLAMA_HEALTH_POLL_INTERVAL_MS)
+        }
+        if (!healthy) {
+            log("[AUTO-SETUP] Ollama did not respond within ${AppConstants.OLLAMA_HEALTH_POLL_TIMEOUT_MS / 1000}s.")
+            _ollamaStatus.value = OllamaStatus.NotRunning
+            return
+        }
+        log("[AUTO-SETUP] Ollama is healthy!")
+        _ollamaStatus.value = OllamaStatus.Running
+        preloadModelAndCheckHealth()
+        log("[AUTO-SETUP] Auto-setup complete.")
+    }
+
+    private suspend fun launchOllamaAndPollHealth(gpu: GpuType) {
+        val binaryPath = OllamaDownloader.getBinaryPath()
+        if (binaryPath == null) {
+            log("[AUTO-SETUP] Binary path is null after download. Falling back to manual setup.")
+            _ollamaStatus.value = OllamaStatus.NotInstalled
+            return
+        }
+
+        log("[AUTO-SETUP] Launching Ollama from: $binaryPath")
+        _ollamaStatus.value = OllamaStatus.Installing
+        _downloadMessage.value = "Starting AI engine…"
+
+        val launched = ollamaManager.startBundled(binaryPath)
+        if (!launched) {
+            log("[AUTO-SETUP] Failed to launch Ollama process.")
+            _ollamaStatus.value = OllamaStatus.NotRunning
+            return
+        }
+
+        // 5. Health poll — wait for Ollama to be responsive
+        log("[AUTO-SETUP] Waiting for Ollama to become responsive…")
+        val pollStartMs = System.currentTimeMillis()
+        var healthy = false
+        while (System.currentTimeMillis() - pollStartMs < AppConstants.OLLAMA_HEALTH_POLL_TIMEOUT_MS) {
+            if (ollamaClient.checkHealth()) {
+                healthy = true
+                break
+            }
+            kotlinx.coroutines.delay(AppConstants.OLLAMA_HEALTH_POLL_INTERVAL_MS)
+        }
+
+        if (!healthy) {
+            log("[AUTO-SETUP] Ollama did not respond within ${AppConstants.OLLAMA_HEALTH_POLL_TIMEOUT_MS / 1000}s.")
+            _ollamaStatus.value = OllamaStatus.NotRunning
+            return
+        }
+
+        log("[AUTO-SETUP] Ollama is healthy!")
+        _ollamaStatus.value = OllamaStatus.Running
+
+        // 6. Preload model into memory (warmup gate)
+        preloadModelAndCheckHealth()
+        log("[AUTO-SETUP] Auto-setup complete.")
     }
 
     fun retryCheck() {
@@ -524,10 +768,16 @@ class WizardViewModel {
     fun startOllama() {
         scope.launch {
             _ollamaStatus.value = OllamaStatus.Installing
-            if (ollamaManager.startOllama()) {
-                _ollamaStatus.value = OllamaStatus.Running
+            if (FeatureDriver.shouldUseBundledOllama) {
+                // Bundled mode: re-run auto-setup
+                autoSetupOllama()
             } else {
-                _ollamaStatus.value = OllamaStatus.NotRunning
+                // Legacy mode
+                if (ollamaManager.startOllama()) {
+                    _ollamaStatus.value = OllamaStatus.Running
+                } else {
+                    _ollamaStatus.value = OllamaStatus.NotRunning
+                }
             }
         }
     }
@@ -629,7 +879,7 @@ class WizardViewModel {
         // Root logic: Find the common project root
         val rootPath = currentWorkspace?.rootPath ?: return emptyList()
         val rootName = currentWorkspace?.name ?: "Project"
-        val isSingleFile = com.infinityai.platform.PlatformStorage.isFile(rootPath)
+        val isSingleFile = PlatformStorage.isFile(rootPath)
 
         class MutableNode(val name: String, var path: String, val isDir: Boolean) {
             val children = mutableMapOf<String, MutableNode>()
@@ -640,7 +890,7 @@ class WizardViewModel {
 
         if (isSingleFile) {
             // If it's a single file, we just return the root node as the file
-             return listOf(
+            return listOf(
                 FileNode(
                     name = rootNode.name,
                     path = rootNode.path,
@@ -701,13 +951,13 @@ class WizardViewModel {
     }
 
     private fun getChatsFilePath(workspaceId: String): String {
-        val appDir = com.infinityai.platform.PlatformStorage.getAppDataDir()
+        val appDir = PlatformStorage.getAppDataDir()
         val suffix = if (appDir.endsWith("/") || appDir.endsWith("\\")) "" else "/"
         return "${appDir}${suffix}chats_$workspaceId.json"
     }
 
     private fun saveChats() {
-        if (!com.infinityai.platform.FeatureDriver.shouldEnableChatHistory) return
+        if (!FeatureDriver.shouldEnableChatHistory) return
         val workspaceId = currentWorkspace?.id ?: return
         val path = getChatsFilePath(workspaceId)
         val tabs = _tabs.value
@@ -715,9 +965,13 @@ class WizardViewModel {
             try {
                 // Use built-in serialization if available or manual JSON for simplicity if quick
                 // Since we added @Serializable, we can use Json
-                val json = kotlinx.serialization.json.Json { prettyPrint = true; ignoreUnknownKeys = true }
-                val content = json.encodeToString(kotlinx.serialization.builtins.ListSerializer(ChatTab.serializer()), tabs)
-                com.infinityai.platform.PlatformStorage.writeText(path, content)
+                val json =
+                    kotlinx.serialization.json.Json { prettyPrint = true; ignoreUnknownKeys = true }
+                val content = json.encodeToString(
+                    kotlinx.serialization.builtins.ListSerializer(ChatTab.serializer()),
+                    tabs
+                )
+                PlatformStorage.writeText(path, content)
                 log("Saved ${tabs.size} chats to $path")
             } catch (e: Exception) {
                 log("Error saving chats: ${e.message}")
@@ -726,27 +980,32 @@ class WizardViewModel {
     }
 
     private fun loadChats(workspaceId: String) {
-        if (!com.infinityai.platform.FeatureDriver.shouldEnableChatHistory) return
+        if (!FeatureDriver.shouldEnableChatHistory) return
         val path = getChatsFilePath(workspaceId)
         scope.launch(Dispatchers.IO) {
             try {
-                if (com.infinityai.platform.PlatformStorage.exists(path)) {
-                    val content = com.infinityai.platform.PlatformStorage.readText(path)
+                if (PlatformStorage.exists(path)) {
+                    val content = PlatformStorage.readText(path)
                     if (!content.isNullOrBlank()) {
-                         val json = kotlinx.serialization.json.Json { prettyPrint = true; ignoreUnknownKeys = true }
-                         val loadedTabs = json.decodeFromString(kotlinx.serialization.builtins.ListSerializer(ChatTab.serializer()), content)
-                         _tabs.value = loadedTabs
-                         if (loadedTabs.isNotEmpty()) {
-                             _activeTabId.value = loadedTabs.last().id
-                             // load file content if needed
-                             loadedTabs.last().filePath?.let { fp ->
-                                 _activeFileContent.value = com.infinityai.platform.PlatformStorage.readText(fp)
-                             }
-                         }
-                         log("Loaded ${loadedTabs.size} chats from disk.")
+                        val json = kotlinx.serialization.json.Json {
+                            prettyPrint = true; ignoreUnknownKeys = true
+                        }
+                        val loadedTabs = json.decodeFromString(
+                            kotlinx.serialization.builtins.ListSerializer(ChatTab.serializer()),
+                            content
+                        )
+                        _tabs.value = loadedTabs
+                        if (loadedTabs.isNotEmpty()) {
+                            _activeTabId.value = loadedTabs.last().id
+                            // load file content if needed
+                            loadedTabs.last().filePath?.let { fp ->
+                                _activeFileContent.value = PlatformStorage.readText(fp)
+                            }
+                        }
+                        log("Loaded ${loadedTabs.size} chats from disk.")
                     }
                 } else {
-                     log("No saved chats found for this workspace.")
+                    log("No saved chats found for this workspace.")
                 }
             } catch (e: Exception) {
                 log("Error loading chats: ${e.message}")
@@ -769,7 +1028,7 @@ class WizardViewModel {
         val newTabId = path.hashCode().absoluteValue.toString() // Stable ID
         // Load content
         scope.launch(Dispatchers.IO) {
-            val content = com.infinityai.platform.PlatformStorage.readText(path)
+            val content = PlatformStorage.readText(path)
             log("Loaded file content for $filename")
             _activeFileContent.value = content
         }
@@ -778,17 +1037,17 @@ class WizardViewModel {
         _tabs.value += newTab
         _activeTabId.value = newTabId
         _currentStep.value = WizardStep.Chat
-        
+
         saveChats()
     }
 
     fun openNewTab() {
-        val newId = com.infinityai.platform.PlatformStorage.getCurrentTimeMillis().toString()
+        val newId = PlatformStorage.getCurrentTimeMillis().toString()
         val newTab = ChatTab(newId, "New Chat")
         _tabs.value += newTab
         _activeTabId.value = newId
         _activeFileContent.value = null // No file
-        
+
         saveChats()
     }
 
@@ -802,7 +1061,7 @@ class WizardViewModel {
 
         if (currentTabs.isEmpty()) {
             // "if user close the only open single chat then open new empty chat"
-            val newId = com.infinityai.platform.PlatformStorage.getCurrentTimeMillis().toString()
+            val newId = PlatformStorage.getCurrentTimeMillis().toString()
             currentTabs.add(ChatTab(newId, "New Chat"))
             _activeTabId.value = newId
             _activeFileContent.value = null
@@ -814,7 +1073,7 @@ class WizardViewModel {
                 // Load content if file tab
                 if (last.filePath != null) {
                     scope.launch(Dispatchers.IO) {
-                        _activeFileContent.value = com.infinityai.platform.PlatformStorage.readText(last.filePath)
+                        _activeFileContent.value = PlatformStorage.readText(last.filePath)
                     }
                 } else {
                     _activeFileContent.value = null
@@ -830,7 +1089,7 @@ class WizardViewModel {
         val tab = _tabs.value.find { it.id == tabId }
         if (tab?.filePath != null) {
             scope.launch(Dispatchers.IO) {
-                _activeFileContent.value = com.infinityai.platform.PlatformStorage.readText(tab.filePath)
+                _activeFileContent.value = PlatformStorage.readText(tab.filePath)
             }
         } else {
             _activeFileContent.value = null
@@ -844,7 +1103,8 @@ class WizardViewModel {
     sealed class IndexingUiState {
         object Idle : IndexingUiState()
 
-        data class Progress(val indexed: Int, val total: Int, val currentFile: String) : IndexingUiState()
+        data class Progress(val indexed: Int, val total: Int, val currentFile: String) :
+            IndexingUiState()
 
         object Completed : IndexingUiState()
 
@@ -877,7 +1137,7 @@ class WizardViewModel {
                 _ollamaStatus.value = OllamaStatus.Checking
                 log("Verifying Ollama connection...")
                 val started = ollamaManager.startOllama()
-                
+
                 if (!started) {
                     val msg = AppStrings.Message.ollamaConnectionFailed(path)
                     log(msg)
@@ -885,7 +1145,7 @@ class WizardViewModel {
                     _uiMessage.emit(msg)
                     return@launch
                 }
-                
+
                 _ollamaStatus.value = OllamaStatus.Running
                 log("Ollama connection verified.")
 
@@ -906,25 +1166,32 @@ class WizardViewModel {
             val newVectorDb = VectorDatabase(dbPath)
             vectorDb = newVectorDb
             // Hive Mind: Pass config-driven models for embedding & KG generation
-            indexingService = IndexingService(ollamaClient, newVectorDb, modelEmbedding, _selectedChatModel.value, logger = { msg -> log(msg) })
+            indexingService = IndexingService(
+                ollamaClient,
+                newVectorDb,
+                modelEmbedding,
+                _selectedChatModel.value,
+                logger = { msg -> log(msg) })
 
 
 
             if (existing != null) {
                 // Reuse Logic
                 log("Opening existing workspace: ${existing.name}")
-                currentWorkspace = existing.copy(lastOpened = com.infinityai.platform.PlatformStorage.getCurrentTimeMillis())
+                currentWorkspace =
+                    existing.copy(lastOpened = PlatformStorage.getCurrentTimeMillis())
                 workspaceRepository.saveWorkspace(currentWorkspace!!)
-                _workspaces.value = workspaceRepository.getWorkspaces().sortedByDescending { it.lastOpened }
+                _workspaces.value =
+                    workspaceRepository.getWorkspaces().sortedByDescending { it.lastOpened }
 
                 // Load DB
                 newVectorDb.load()
-                
+
                 // Dimension Check for Model Switch (Nomic 768 vs Qwen 1024)
                 val currentDim = newVectorDb.getDimension()
                 if (currentDim != 0 && currentDim != 1024) { // Assumes Qwen is 1024. If it's different, this will self-correct on next run.
-                     log("DB Dimension Mismatch (Found $currentDim, Expected ~1024). Clearing DB for new model.")
-                     newVectorDb.clear()
+                    log("DB Dimension Mismatch (Found $currentDim, Expected ~1024). Clearing DB for new model.")
+                    newVectorDb.clear()
                 }
 
                 val count = newVectorDb.count()
@@ -935,20 +1202,20 @@ class WizardViewModel {
                 // This ensures we catch new files or modifications since last run
                 log("Triggering Smart Index Update for $path...")
                 startIndexingProcess(path)
-                    fileWatcherService.startWatching(path)
+                fileWatcherService.startWatching(path)
 
-                    // Load Chat History
-                    loadChats(existing.id)
+                // Load Chat History
+                loadChats(existing.id)
 
-                    // Go directly to Chat and preload model
-                    _currentStep.value = WizardStep.Chat
-                    preloadModelAndCheckHealth()
+                // Go directly to Chat and preload model
+                _currentStep.value = WizardStep.Chat
+                preloadModelAndCheckHealth()
 
             } else {
                 // New Project Logic
                 log("Creating new workspace for: $path")
                 val workspace =
-                    com.infinityai.domain.ProjectWorkspace(
+                    ProjectWorkspace(
                         id = id,
                         name = path.replace("\\", "/").split("/").last(),
                         rootPath = path,
@@ -958,7 +1225,8 @@ class WizardViewModel {
                     )
                 currentWorkspace = workspace
                 workspaceRepository.saveWorkspace(workspace)
-                _workspaces.value = workspaceRepository.getWorkspaces().sortedByDescending { it.lastOpened }
+                _workspaces.value =
+                    workspaceRepository.getWorkspaces().sortedByDescending { it.lastOpened }
 
                 // Start Indexing
                 startIndexingProcess(path)
@@ -985,30 +1253,30 @@ class WizardViewModel {
                 val missing = mutableListOf<String>()
                 if (!embeddingExists) missing.add(modelEmbedding)
                 if (!chatModelExists) missing.add(_selectedChatModel.value)
-                
+
                 val msg = "Missing models: ${missing.joinToString()}. Redirecting to download."
                 log(msg)
-                
+
                 // Update status to ModelMissing to trigger "Download" UI in ModelSelectionScreen
                 _ollamaStatus.value = OllamaStatus.ModelMissing
                 _currentStep.value = WizardStep.ModelSelection
                 _uiMessage.emit(msg)
                 return false
             }
-            
+
             return true
         } catch (e: Exception) {
             log("Failed to verify model availability: ${e.message}")
             // If we can't verify, we might be offline or Ollama is acting up.
             // Assume missing to force user to check/download in Model Selection screen
-             _ollamaStatus.value = OllamaStatus.ModelMissing
-             _currentStep.value = WizardStep.ModelSelection
+            _ollamaStatus.value = OllamaStatus.ModelMissing
+            _currentStep.value = WizardStep.ModelSelection
             return false
         }
     }
 
     fun openPath(path: String) {
-        if (com.infinityai.platform.PlatformStorage.isFile(path)) {
+        if (PlatformStorage.isFile(path)) {
             selectFile(path)
         } else {
             selectProject(path)
@@ -1022,7 +1290,7 @@ class WizardViewModel {
             _ollamaStatus.value = OllamaStatus.Checking
             log("Verifying Ollama connection for file mode...")
             val started = ollamaManager.startOllama()
-            
+
             if (!started) {
                 val msg = AppStrings.Message.OLLAMA_NOT_FOUND_FILE
                 log("$msg Path: $path")
@@ -1032,25 +1300,25 @@ class WizardViewModel {
             }
             _ollamaStatus.value = OllamaStatus.Running
 
-        // Verify Models Exist
-        if (!verifyModelsAvailable()) {
-            return@launch
-        }
+            // Verify Models Exist
+            if (!verifyModelsAvailable()) {
+                return@launch
+            }
 
             val id = path.hashCode().absoluteValue.toString() // Stable-ish ID
             val fileName = path.replace("\\", "/").split("/").last()
 
             // Setup DB Path - Local .ai folder in parent dir
             val parentDir = if (path.contains("/") || path.contains("\\")) {
-                 val p = path.replace("\\", "/")
+                val p = path.replace("\\", "/")
                 p.take(p.lastIndexOf("/"))
             } else {
-                 "."
+                "."
             }
             val dbPath = "$parentDir/.ai/vectors_${fileName}.json"
 
             // Initialize Backend for this file
-            val newVectorDb = com.infinityai.backend.indexing.VectorDatabase(dbPath)
+            val newVectorDb = VectorDatabase(dbPath)
             vectorDb = newVectorDb
             // Hive Mind: Pass config-driven models
             indexingService = IndexingService(
@@ -1076,28 +1344,29 @@ class WizardViewModel {
 
             currentWorkspace = workspace
             workspaceRepository.saveWorkspace(workspace)
-            _workspaces.value = workspaceRepository.getWorkspaces().sortedByDescending { it.lastOpened }
+            _workspaces.value =
+                workspaceRepository.getWorkspaces().sortedByDescending { it.lastOpened }
 
-             // Load DB
-             newVectorDb.load()
-             val count = newVectorDb.count()
-             _docCount.value = count
-             _indexedFiles.value = newVectorDb.listFiles()
- 
-             if (count == 0) {
-                 log("Single file workspace has 0 indexed files. Forcing index.")
-                 startIndexingProcess(path)
-             } else {
-                 // Load Chat History
-                 loadChats(id)
-                 
-                 // Go directly to Chat and preload model
-                 _currentStep.value = WizardStep.Chat
-                 preloadModelAndCheckHealth()
-             }
-             
-             // Auto-open the file tab
-             openFileTab(path)
+            // Load DB
+            newVectorDb.load()
+            val count = newVectorDb.count()
+            _docCount.value = count
+            _indexedFiles.value = newVectorDb.listFiles()
+
+            if (count == 0) {
+                log("Single file workspace has 0 indexed files. Forcing index.")
+                startIndexingProcess(path)
+            } else {
+                // Load Chat History
+                loadChats(id)
+
+                // Go directly to Chat and preload model
+                _currentStep.value = WizardStep.Chat
+                preloadModelAndCheckHealth()
+            }
+
+            // Auto-open the file tab
+            openFileTab(path)
         }
     }
 
@@ -1107,7 +1376,7 @@ class WizardViewModel {
 
         indexingService?.startIndexing(path)?.collect { status ->
             when (status) {
-                is com.infinityai.backend.indexing.IndexingStatus.Progress -> {
+                is IndexingStatus.Progress -> {
                     _indexingState.value =
                         IndexingUiState.Progress(
                             status.filesIndexed,
@@ -1118,13 +1387,15 @@ class WizardViewModel {
                         accumulatedFiles.add(status.currentFile)
                     }
                 }
+
                 is IndexingStatus.Completed -> {
                     _indexingState.value = IndexingUiState.Completed
                     _indexedFiles.value = vectorDb?.listFiles() ?: emptyList()
                     _docCount.value = vectorDb?.count() ?: 0
 
                     // Update workspace metadata
-                    currentWorkspace = currentWorkspace?.copy(lastIndexed = PlatformStorage.getCurrentTimeMillis())
+                    currentWorkspace =
+                        currentWorkspace?.copy(lastIndexed = PlatformStorage.getCurrentTimeMillis())
                     if (currentWorkspace != null) {
                         workspaceRepository.saveWorkspace(currentWorkspace!!)
                     }
@@ -1132,6 +1403,7 @@ class WizardViewModel {
                     // Start Watching after indexing
                     fileWatcherService.startWatching(path)
                 }
+
                 is IndexingStatus.Error -> {
                     _indexingState.value = IndexingUiState.Error(status.message)
                 }
@@ -1147,19 +1419,21 @@ class WizardViewModel {
             when (event) {
                 is FileEvent.Created,
                 is FileEvent.Modified,
-                -> {
-                    val path = if (event is FileEvent.Created) event.path else (event as FileEvent.Modified).path
+                    -> {
+                    val path =
+                        if (event is FileEvent.Created) event.path else (event as FileEvent.Modified).path
                     log("Incremental index for $path")
                     service.indexFile(path)
-                    
+
                     // Update UI State
                     _docCount.value = vectorDb?.count() ?: 0
                     _indexedFiles.value = vectorDb?.listFiles() ?: emptyList()
                 }
+
                 is FileEvent.Deleted -> {
                     log("Remove index for ${event.path}")
                     service.removeFile(event.path)
-                    
+
                     // Update UI State
                     _docCount.value = vectorDb?.count() ?: 0
                     _indexedFiles.value = vectorDb?.listFiles() ?: emptyList()
@@ -1187,7 +1461,7 @@ class WizardViewModel {
         // We should clear messages in ALL tabs or just active?
         // "History of project" implies everything.
         // Let's reset tabs to default state.
-        val defaultId = com.infinityai.platform.PlatformStorage.getCurrentTimeMillis().toString()
+        val defaultId = PlatformStorage.getCurrentTimeMillis().toString()
         _tabs.value = listOf(ChatTab(defaultId, "New Chat"))
         _activeTabId.value = defaultId
         _activeFileContent.value = null
@@ -1200,7 +1474,7 @@ class WizardViewModel {
             _indexedFiles.value = emptyList()
             _searchResults.value = emptyList()
             _fileTree.value = emptyList()
-            
+
             // Update workspace metadata
             currentWorkspace = currentWorkspace?.copy(lastIndexed = 0)
             if (currentWorkspace != null) {
@@ -1217,6 +1491,7 @@ class WizardViewModel {
     val chatHistory = _chatHistory.asStateFlow()
     private val _isAnswerLoading = MutableStateFlow(false)
     val isAnswerLoading = _isAnswerLoading.asStateFlow()
+
     // Track the current generation job to allow cancellation -- todo check for superviser job if multiple chat
     private var currentGenerationJob: Job? = null
 
@@ -1240,7 +1515,7 @@ class WizardViewModel {
         scope.launch {
             log("[PRELOAD] Starting model health check and preload...")
             _modelPreloadStatus.value = "Checking Ollama health..."
-            
+
             try {
                 // 1. Health check
                 log("[PRELOAD STEP 1] Verifying Ollama health...")
@@ -1250,17 +1525,18 @@ class WizardViewModel {
                     log("[PRELOAD] Health check failed: ${e.message}")
                     false
                 }
-                
+
                 if (!health) {
                     _modelPreloadStatus.value = "Ollama not responding"
                     _isModelPreloaded.value = false
                     log("[PRELOAD] Ollama is not healthy")
                     return@launch
                 }
-                
+
                 log("[PRELOAD] Ollama is healthy")
-                _modelPreloadStatus.value = "Loading model ${_selectedChatModel.value}... (may take 2-5 minutes)"
-                
+                _modelPreloadStatus.value =
+                    "Loading model ${_selectedChatModel.value}... (may take 2-5 minutes)"
+
                 // 2. Load model - but don't block message submission if it times out
                 log("[PRELOAD STEP 2] Pre-loading model into memory...")
                 val chatModel = _selectedChatModel.value
@@ -1270,17 +1546,18 @@ class WizardViewModel {
                     log("[PRELOAD] Model loading error: ${e.message}")
                     false
                 }
-                
+
                 if (modelLoaded) {
                     _modelPreloadStatus.value = "Ready to chat!"
                     _isModelPreloaded.value = true
                     log("[PRELOAD] Model is loaded and ready")
                 } else {
-                    _modelPreloadStatus.value = "Model loading in background (responses will be slower on first message)"
+                    _modelPreloadStatus.value =
+                        "Model loading in background (responses will be slower on first message)"
                     _isModelPreloaded.value = true // Allow sending even if warmup times out
                     log("[PRELOAD]  Model preload timed out - still loading or will load on first message")
                 }
-                
+
             } catch (e: Exception) {
                 _modelPreloadStatus.value = "Model ready (loading in background)"
                 _isModelPreloaded.value = true // Don't block user
@@ -1303,7 +1580,7 @@ class WizardViewModel {
         try {
             val configPath = AppConfig.configFilePath(projectRoot)
             log("DEBUG: Attempting to load config from: $configPath")
-            
+
             val content = PlatformStorage.readText(configPath)
             if (content.isNullOrBlank()) {
                 log("No config.yaml found at $configPath — using defaults (Ollama).")
@@ -1320,9 +1597,12 @@ class WizardViewModel {
             // Apply config-driven model defaults (only if user hasn't explicitly selected)
             modelEmbedding = appConfig.ollamaEmbeddingModel
             if (!_userHasSelectedModel) {
-                _selectedChatModel.value = appConfig.ollamaChatModel
-                _thinkingEnabled.value = ModelDefaults.supportsThinking(appConfig.ollamaChatModel)
-                log("Using config chat model: ${appConfig.ollamaChatModel}")
+                val configModel = appConfig.ollamaChatModel
+                val finalModel = if (_availableModels.any { it.id == configModel }) configModel else ModelDefaults.CHAT_MODEL
+                
+                _selectedChatModel.value = finalModel
+                _thinkingEnabled.value = ModelDefaults.supportsThinking(finalModel)
+                log("Using config chat model: $finalModel (from config: $configModel)")
             } else {
                 log("User has selected model: ${_selectedChatModel.value} (keeping override)")
             }
@@ -1352,10 +1632,12 @@ class WizardViewModel {
                         log("✅ Switched reasoning backend to GitHub Models (${appConfig.cloudModel}).")
                     }
                 }
+
                 BackendType.OLLAMA -> {
                     // Re-create OllamaBackend with config-driven model
                     ollamaBackend = OllamaBackend(ollamaClient, appConfig.ollamaChatModel)
-                    ollamaEmbeddingProvider = OllamaEmbeddingProvider(ollamaClient, appConfig.ollamaEmbeddingModel)
+                    ollamaEmbeddingProvider =
+                        OllamaEmbeddingProvider(ollamaClient, appConfig.ollamaEmbeddingModel)
                     queryOrchestrator.updateEmbeddingProvider(ollamaEmbeddingProvider)
                     reasoningEngine.switchBackend(ollamaBackend)
                     log("Backend: Ollama (local). Chat: ${appConfig.ollamaChatModel}, Embedding: ${appConfig.ollamaEmbeddingModel}")
@@ -1408,7 +1690,8 @@ class WizardViewModel {
 
                 // Load knowledge graph if available
                 val kgJson = currentWorkspace?.rootPath?.let { path ->
-                    val root = if (path.endsWith("/") || path.endsWith("\\")) path.dropLast(1) else path
+                    val root =
+                        if (path.endsWith("/") || path.endsWith("\\")) path.dropLast(1) else path
                     val kgPath = "$root/.ai/knowledge_graph.json"
                     if (PlatformStorage.exists(kgPath)) PlatformStorage.readText(kgPath) else null
                 }
@@ -1417,14 +1700,20 @@ class WizardViewModel {
                 if (appConfig.activeBackend == BackendType.OLLAMA) {
                     // Health check + warmup (keep in ViewModel — these are Ollama-specific wizard operations)
                     log("[STEP PRE] Verifying Ollama health...")
-                    val ollamaHealthy = try { ollamaClient.checkHealth() } catch (e: Exception) { false }
+                    val ollamaHealthy = try {
+                        ollamaClient.checkHealth()
+                    } catch (e: Exception) {
+                        false
+                    }
                     if (!ollamaHealthy) {
                         throw Exception("Ollama is not responding. Try: 1) Restart Ollama, 2) Check system resources")
                     }
                     log("✓ Ollama health OK")
 
                     log("[STEP PRE] Warming up model $chatModel...")
-                    try { ollamaClient.warmupModel(chatModel) } catch (e: Exception) {
+                    try {
+                        ollamaClient.warmupModel(chatModel)
+                    } catch (e: Exception) {
                         log("Warmup timed out: ${e.message}")
                     }
 
@@ -1434,7 +1723,12 @@ class WizardViewModel {
                     log("Using Cloud Backend: ${appConfig.activeBackend} (Skipping Ollama setup)")
                     // Ensure the correct backend is active (redundant if selectProject did its job, but safe)
                     when (appConfig.activeBackend) {
-                        BackendType.GITHUB_MODELS -> githubModelsBackend?.let { reasoningEngine.switchBackend(it) }
+                        BackendType.GITHUB_MODELS -> githubModelsBackend?.let {
+                            reasoningEngine.switchBackend(
+                                it
+                            )
+                        }
+
                         else -> {
                             // fallback from copilot chat
                         }
@@ -1470,7 +1764,8 @@ class WizardViewModel {
                     val liveTabs = _tabs.value.toMutableList()
                     val liveIndex = liveTabs.indexOfFirst { it.id == tabId }
                     if (liveIndex != -1) {
-                        val msg = ChatMessage(content, false, PlatformStorage.getCurrentTimeMillis())
+                        val msg =
+                            ChatMessage(content, false, PlatformStorage.getCurrentTimeMillis())
                         val updatedMsgs = liveTabs[liveIndex].messages + msg
                         liveTabs[liveIndex] = liveTabs[liveIndex].copy(messages = updatedMsgs)
                         _tabs.value = liveTabs
@@ -1483,7 +1778,14 @@ class WizardViewModel {
                         context = queryContext,
                         vectorSearch = { embedding, limit ->
                             val docs = vectorDb?.search(embedding, limit) ?: emptyList()
-                            docs.map { HybridRetriever.ScoredDocument(it.filePath, it.content, 1.0, "embedding") }
+                            docs.map {
+                                HybridRetriever.ScoredDocument(
+                                    it.filePath,
+                                    it.content,
+                                    1.0,
+                                    "embedding"
+                                )
+                            }
                         },
                         fileReader = { path -> PlatformStorage.readText(path) },
                         logger = { msg -> log(msg) }
@@ -1495,7 +1797,8 @@ class WizardViewModel {
 
                         // Capture token usage from final chunk
                         if (chunk.promptTokens != null) tokenUsagePrompt = chunk.promptTokens
-                        if (chunk.completionTokens != null) tokenUsageCompletion = chunk.completionTokens
+                        if (chunk.completionTokens != null) tokenUsageCompletion =
+                            chunk.completionTokens
                         if (chunk.totalTokens != null) tokenUsageTotal = chunk.totalTokens
 
                         val thinkingPart = chunk.thinking ?: ""
@@ -1519,7 +1822,8 @@ class WizardViewModel {
                             if (liveIndex != -1) {
                                 val msgs = liveTabs[liveIndex].messages.toMutableList()
                                 if (msgs.isNotEmpty() && !msgs.last().isUser) {
-                                    msgs[msgs.lastIndex] = msgs.last().copy(content = displayContent)
+                                    msgs[msgs.lastIndex] =
+                                        msgs.last().copy(content = displayContent)
                                     liveTabs[liveIndex] = liveTabs[liveIndex].copy(messages = msgs)
                                     _tabs.value = liveTabs
                                 }
@@ -1552,17 +1856,18 @@ class WizardViewModel {
                             _tabs.value = liveTabs
                         }
                     }
-                    accumulatedResponse = " (rescued) " 
+                    accumulatedResponse = " (rescued) "
                 }
 
                 if (accumulatedResponse.isBlank() && accumulatedThinking.isBlank()) {
-                    val errorMsg = "No response received. The model might be failing or the context is too large."
+                    val errorMsg =
+                        "No response received. The model might be failing or the context is too large."
                     insertAiMessageIfNeeded(errorMsg)
                 }
 
                 saveChats()
                 log("Response complete (${accumulatedResponse.length} chars).")
-            } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+            } catch (e: TimeoutCancellationException) {
                 log("ERROR: Request timed out after 7 minutes.")
             } catch (e: Exception) {
                 log("Error generating response: ${e.stackTraceToString()}")
@@ -1588,40 +1893,40 @@ data class ChatTab(
     val context: List<Int>? = null
 )
 
-    private fun formatDownloadProgress(current: Long, total: Long): String {
-        if (total <= 0) return formatBytes(current)
-        
-        val units = arrayOf("B", "KB", "MB", "GB", "TB")
-        val digitGroups = (kotlin.math.log10(total.toDouble()) / kotlin.math.log10(1024.0)).toInt()
-        val unit = if (digitGroups in units.indices) units[digitGroups] else "B"
+private fun formatDownloadProgress(current: Long, total: Long): String {
+    if (total <= 0) return formatBytes(current)
 
-        val divisor = 1024.0.pow(digitGroups.toDouble())
-        
-        val currentVal = current / divisor
-        val totalVal = total / divisor
-        
-        return "${formatDecimal(currentVal)} / ${formatDecimal(totalVal)} $unit"
-    }
+    val units = arrayOf("B", "KB", "MB", "GB", "TB")
+    val digitGroups = (kotlin.math.log10(total.toDouble()) / kotlin.math.log10(1024.0)).toInt()
+    val unit = if (digitGroups in units.indices) units[digitGroups] else "B"
 
-    private fun formatBytes(bytes: Long): String {
-        if (bytes <= 0) return "0 B"
-        val units = arrayOf("B", "KB", "MB", "GB", "TB")
-        val digitGroups = (kotlin.math.log10(bytes.toDouble()) / kotlin.math.log10(1024.0)).toInt()
-        return try {
-            val value = bytes / 1024.0.pow(digitGroups.toDouble())
-            "${formatDecimal(value)} ${units[digitGroups]}"
-        } catch (e: Exception) {
-            "$bytes B"
-        }
-    }
+    val divisor = 1024.0.pow(digitGroups.toDouble())
 
-    private fun formatDecimal(value: Double): String {
-        val str = value.toString()
-        val dotIndex = str.indexOf('.')
-        return if (dotIndex >= 0 && dotIndex + 3 < str.length) {
-            str.substring(0, dotIndex + 3)
-        } else {
-            str
-        }
+    val currentVal = current / divisor
+    val totalVal = total / divisor
+
+    return "${formatDecimal(currentVal)} / ${formatDecimal(totalVal)} $unit"
+}
+
+private fun formatBytes(bytes: Long): String {
+    if (bytes <= 0) return "0 B"
+    val units = arrayOf("B", "KB", "MB", "GB", "TB")
+    val digitGroups = (kotlin.math.log10(bytes.toDouble()) / kotlin.math.log10(1024.0)).toInt()
+    return try {
+        val value = bytes / 1024.0.pow(digitGroups.toDouble())
+        "${formatDecimal(value)} ${units[digitGroups]}"
+    } catch (e: Exception) {
+        "$bytes B"
     }
+}
+
+private fun formatDecimal(value: Double): String {
+    val str = value.toString()
+    val dotIndex = str.indexOf('.')
+    return if (dotIndex >= 0 && dotIndex + 3 < str.length) {
+        str.substring(0, dotIndex + 3)
+    } else {
+        str
+    }
+}
 

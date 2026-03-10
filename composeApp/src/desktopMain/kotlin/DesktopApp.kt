@@ -42,7 +42,7 @@ fun main() {
         )
 
         Window(
-            onCloseRequest = ::exitApplication,
+            onCloseRequest = { viewModel.cleanup(); exitApplication() },
             title = "InfinityAi",
             state = state,
             icon = painterResource(Res.drawable.app_icon),
@@ -54,7 +54,7 @@ fun main() {
                 WindowFrame(
                     state = state,
                     title = "InfinityAi",
-                    onCloseRequest = ::exitApplication,
+                    onCloseRequest = { viewModel.cleanup(); exitApplication() },
                     isThinking = isAnswerLoading,
                     ollamaStatus = viewModel.ollamaStatus.collectAsState().value,
                     isCustomWindow = isCustomWindow
