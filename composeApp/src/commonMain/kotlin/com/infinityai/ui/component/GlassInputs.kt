@@ -200,7 +200,11 @@ fun GlassButton(
             modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
             contentAlignment = Alignment.Center,
         ) {
-            content()
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.material3.LocalContentColor provides MaterialTheme.colorScheme.onBackground
+            ) {
+                content()
+            }
         }
     }
 }

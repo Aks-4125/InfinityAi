@@ -16,6 +16,9 @@ import kotlinx.coroutines.delay
 sealed class IndexingStatus {
     data class Progress(val filesIndexed: Int, val totalFiles: Int, val currentFile: String) : IndexingStatus()
 
+    /** Emitted after all files are embedded but post-processing is still running. */
+    data class Finalizing(val message: String) : IndexingStatus()
+
     object Completed : IndexingStatus()
 
     data class Error(val message: String) : IndexingStatus()
@@ -126,11 +129,13 @@ class IndexingService(
 
                 jobs.forEach { it.join() }
 
+                send(IndexingStatus.Finalizing("Saving index…"))
                 vectorDb.save()
                 logger("Indexing completed. Saved ${vectorDb.count()} docs to DB.")
 
                 // Build keyword index if available
                 if (keywordIndex != null) {
+                    send(IndexingStatus.Finalizing("Building keyword index…"))
                     logger("Building keyword index...")
                     val allDocs = vectorDb.listFiles()
                     allDocs.forEach { filePath ->
@@ -143,6 +148,7 @@ class IndexingService(
                 }
 
                 // Hive Mind: Generate Knowledge Graph
+                send(IndexingStatus.Finalizing("Generating code anchors…"))
                 logger("Generating Code Anchors (Knowledge Graph)...")
                 val kgGenerator = KnowledgeGraphGenerator(ollamaClient, chatModel)
                 val filePaths = files.map { it.path }
