@@ -15,3 +15,6 @@ local.properties
 
 # AI Artifacts
 .ai/
+
+# Local JDK toolchain
+.jdk/

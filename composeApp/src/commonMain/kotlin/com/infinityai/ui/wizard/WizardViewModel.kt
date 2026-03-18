@@ -489,6 +489,10 @@ class WizardViewModel {
     private val _downloadLocation = MutableStateFlow("")
     val downloadLocation = _downloadLocation.asStateFlow()
 
+    /** Last error message from auto-setup — displayed on NotInstalled screen. */
+    private val _lastSetupError = MutableStateFlow("")
+    val lastSetupError = _lastSetupError.asStateFlow()
+
     private var ollamaDownloadJob: Job? = null
 
     fun cancelOllamaDownload() {
@@ -711,6 +715,7 @@ class WizardViewModel {
 
                             is OllamaDownloadState.Error -> {
                                 log("[AUTO-SETUP] Download failed: ${state.message}")
+                                _lastSetupError.value = "Download failed: ${state.message}"
                                 _downloadMessage.value = "Download failed: ${state.message}"
                                 _downloadFilename.value = ""
                                 _ollamaStatus.value = OllamaStatus.NotInstalled
@@ -730,6 +735,7 @@ class WizardViewModel {
                         throw e // Let coroutines handle cancellation naturally
                     } else {
                         log("[AUTO-SETUP] Download error: ${e.message}")
+                        _lastSetupError.value = "Download error: ${e.message}"
                         _downloadMessage.value = "Error: ${e.message}"
                         _ollamaStatus.value = OllamaStatus.NotInstalled
                     }
@@ -778,6 +784,7 @@ class WizardViewModel {
         val binaryPath = OllamaDownloader.getBinaryPath()
         if (binaryPath == null) {
             log("[AUTO-SETUP] Binary path is null after download. Falling back to manual setup.")
+            _lastSetupError.value = "Ollama binary not found after download."
             _ollamaStatus.value = OllamaStatus.NotInstalled
             return
         }
@@ -789,6 +796,7 @@ class WizardViewModel {
         val launched = ollamaManager.startBundled(binaryPath)
         if (!launched) {
             log("[AUTO-SETUP] Failed to launch Ollama process.")
+            _lastSetupError.value = "Failed to launch Ollama process. Check app permissions."
             _ollamaStatus.value = OllamaStatus.NotRunning
             return
         }
@@ -807,6 +815,7 @@ class WizardViewModel {
 
         if (!healthy) {
             log("[AUTO-SETUP] Ollama did not respond within ${AppConstants.OLLAMA_HEALTH_POLL_TIMEOUT_MS / 1000}s.")
+            _lastSetupError.value = "Ollama did not respond within ${AppConstants.OLLAMA_HEALTH_POLL_TIMEOUT_MS / 1000}s."
             _ollamaStatus.value = OllamaStatus.NotRunning
             return
         }
@@ -825,6 +834,7 @@ class WizardViewModel {
 
     fun startOllama() {
         scope.launch {
+            _lastSetupError.value = ""  // Clear previous error
             _ollamaStatus.value = OllamaStatus.Installing
             if (FeatureDriver.shouldUseBundledOllama) {
                 // Bundled mode: re-run auto-setup

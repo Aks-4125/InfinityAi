@@ -59,9 +59,14 @@ actual object OllamaDownloader {
     actual fun download(gpuType: GpuType): Flow<OllamaDownloadState> = flow {
         emit(OllamaDownloadState.Downloading(0f, "Preparing download…"))
 
-        try {
-            ollamaDir.mkdirs()
+        // Diagnostic log file for packaged apps (stdout goes nowhere)
+        val debugLog = File(ollamaDir.also { it.mkdirs() }, "download_debug.log")
+        fun log(msg: String) {
+            println("OllamaDownloader: $msg")
+            try { debugLog.appendText("${System.currentTimeMillis()} $msg\n") } catch (_: Exception) {}
+        }
 
+        try {
             val os = System.getProperty("os.name").lowercase()
             val isWindows = os.contains("win")
             val isMac = os.contains("mac")
@@ -73,30 +78,50 @@ actual object OllamaDownloader {
                 else -> "ollama-linux-amd64.tgz"
             }
             val downloadUrl = "$GITHUB_RELEASE_BASE/$OLLAMA_VERSION/$zipFileName"
+            log("URL: $downloadUrl")
+            log("Target dir: ${ollamaDir.absolutePath}")
 
                 // ── Download ────────────────────────────────────────────
                 val zipFile = File(ollamaDir, zipFileName)
                 emit(OllamaDownloadState.Downloading(0.05f, "Downloading Ollama $OLLAMA_VERSION…"))
 
+                log("Starting download to ${zipFile.absolutePath}")
                 downloadFile(downloadUrl, zipFile) { p, filename ->
                     emit(OllamaDownloadState.Downloading(p, "Downloading Ollama $OLLAMA_VERSION…", filename))
                 }
+                log("Download finished. Zip size: ${zipFile.length()} bytes, exists: ${zipFile.exists()}")
 
                 emit(OllamaDownloadState.Downloading(0.80f, "Download complete. Extracting…", zipFileName))
 
                 // ── Extract ─────────────────────────────────────────────
                 emit(OllamaDownloadState.Extracting)
                 if (isWindows || isMac) {
+                    log("Extracting zip…")
                     extractZip(zipFile, ollamaDir)
+                    log("Extraction done. Files in dir: ${ollamaDir.listFiles()?.map { it.name }}")
                 }
 
                 // ── Set permissions (macOS/Linux) ───────────────────────
                 if (!isWindows) {
                     val binary = getBinaryFile()
+                    log("Binary file: ${binary?.absolutePath}, exists: ${binary?.exists()}")
                     binary?.let {
                         ProcessBuilder("chmod", "+x", it.absolutePath)
                             .start()
                             .waitFor()
+                    }
+
+                    // ── Remove macOS Gatekeeper quarantine ──────────────
+                    if (isMac) {
+                        try {
+                            ProcessBuilder("xattr", "-cr", ollamaDir.absolutePath)
+                                .redirectErrorStream(true)
+                                .start()
+                                .waitFor()
+                            log("Cleared quarantine attributes")
+                        } catch (e: Exception) {
+                            log("Warning — failed to clear quarantine: ${e.message}")
+                        }
                     }
                 }
 
@@ -121,19 +146,31 @@ actual object OllamaDownloader {
                         extractZip(rocmZip, ollamaDir)
                         rocmZip.delete()
                     } catch (e: Exception) {
-                        println("OllamaDownloader: ROCm download failed (non-critical): ${e.message}")
-                        // Non-critical — CUDA/CPU will still work
+                        log("ROCm download failed (non-critical): ${e.message}")
                     }
                 }
 
+                log("Download + extraction complete. Final files: ${ollamaDir.listFiles()?.map { it.name }}")
                 emit(OllamaDownloadState.Completed)
 
             } catch (e: Exception) {
                 // Ignore CancellationException so it aborts properly gracefully
-                if (e is kotlinx.coroutines.CancellationException) throw e
+                if (e is kotlinx.coroutines.CancellationException) {
+                    try { debugLog.appendText("${System.currentTimeMillis()} CANCELLED: ${e.message}\n") } catch (_: Exception) {}
+                    throw e
+                }
 
-                println("OllamaDownloader: Download failed: ${e.message}")
-                e.printStackTrace()
+                val errorDetail = buildString {
+                    appendLine("Download failed: ${e.javaClass.simpleName}: ${e.message}")
+                    appendLine("Stack trace:")
+                    e.stackTrace.take(10).forEach { appendLine("  at $it") }
+                    e.cause?.let { cause ->
+                        appendLine("Caused by: ${cause.javaClass.simpleName}: ${cause.message}")
+                        cause.stackTrace.take(5).forEach { appendLine("  at $it") }
+                    }
+                }
+                try { debugLog.appendText(errorDetail) } catch (_: Exception) {}
+
                 emit(OllamaDownloadState.Error(e.message ?: "Unknown download error"))
             }
         }.flowOn(Dispatchers.IO)

@@ -53,6 +53,11 @@ kotlin {
 compose.desktop {
     application {
         mainClass = "DesktopAppKt"
+
+        // Match dev-mode JAVA_TOOL_OPTIONS — without this, the bundled JVM
+        // tries IPv6 first, causing "Broken pipe" during TLS handshake to GitHub CDN.
+        jvmArgs += listOf("-Djava.net.preferIPv4Stack=true")
+
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi)
 
@@ -66,6 +71,8 @@ compose.desktop {
                 iconFile.set(project.file("src/commonMain/composeResources/files/mac.icns"))
                 bundleID = "com.infinityai.desktop"
                 dockName = "InfinityAi"
+                entitlementsFile.set(project.file("entitlements.plist"))
+                runtimeEntitlementsFile.set(project.file("entitlements.plist"))
             }
 
             windows {

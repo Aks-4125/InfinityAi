@@ -132,6 +132,8 @@ fun OllamaSetupScreen(viewModel: WizardViewModel) {
                     }
                 }
                 is OllamaStatus.NotInstalled -> {
+                    val lastError by viewModel.lastSetupError.collectAsState()
+
                     if (com.infinityai.platform.FeatureDriver.shouldUseBundledOllama) {
                         // Bundled mode: auto-download
                         Text(
@@ -171,6 +173,16 @@ fun OllamaSetupScreen(viewModel: WizardViewModel) {
                             Spacer(Modifier.width(8.dp))
                             Text(AppStrings.Action.CHECK_AGAIN, style = GlassTypography.labelLarge)
                         }
+                    }
+
+                    // Show last setup error if available
+                    if (lastError.isNotBlank()) {
+                        Spacer(Modifier.height(16.dp))
+                        Text(
+                            lastError,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall
+                        )
                     }
                 }
                 else -> {

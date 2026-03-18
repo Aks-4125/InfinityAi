@@ -3,7 +3,7 @@ package com.infinityai.platform
 object FeatureDriver {
     // Feature: Enable Ollama (local AI) provider option
     // When false, the Ollama card on Provider Selection is visible but disabled
-    const val shouldEnableOllama: Boolean = false
+    const val shouldEnableOllama: Boolean = true
 
     // Feature: Auto-download and launch Ollama (skip manual install/setup)
     const val shouldUseBundledOllama: Boolean = true
