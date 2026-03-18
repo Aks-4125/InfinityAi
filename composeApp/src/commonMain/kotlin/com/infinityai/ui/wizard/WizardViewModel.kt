@@ -1448,10 +1448,6 @@ class WizardViewModel {
                     }
                 }
 
-                is IndexingStatus.Finalizing -> {
-                    _indexingState.value = IndexingUiState.Finalizing(status.message)
-                }
-
                 is IndexingStatus.Completed -> {
                     _indexingState.value = IndexingUiState.Completed
                     _indexedFiles.value = vectorDb?.listFiles() ?: emptyList()
