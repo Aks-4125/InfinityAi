@@ -7,7 +7,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
+import com.infinityai.ui.component.GlassButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -61,10 +61,17 @@ fun IndexingScreen(viewModel: WizardViewModel) {
                     LinearProgressIndicator()
                 }
             }
+            is WizardViewModel.IndexingUiState.Finalizing -> {
+                Text(s.message, color = MaterialTheme.colorScheme.onBackground)
+                Spacer(Modifier.height(8.dp))
+                LinearProgressIndicator()
+                Spacer(Modifier.height(8.dp))
+                Text("Almost there…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f))
+            }
             is WizardViewModel.IndexingUiState.Completed -> {
                 Text(AppStrings.Message.INDEXING_COMPLETE, color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.headlineSmall)
                 Spacer(Modifier.height(16.dp))
-                Button(onClick = {
+                GlassButton(onClick = {
                     viewModel.navigateToChat()
                 }) {
                     Text(AppStrings.Action.START_QUERYING)
@@ -72,7 +79,7 @@ fun IndexingScreen(viewModel: WizardViewModel) {
             }
             is WizardViewModel.IndexingUiState.Error -> {
                 Text("Error: ${s.message}", color = MaterialTheme.colorScheme.error)
-                Button(onClick = { /* Retry? */ }) {
+                GlassButton(onClick = { /* Retry? */ }) {
                     Text(AppStrings.Action.RETRY)
                 }
             }

@@ -1164,6 +1164,8 @@ class WizardViewModel {
         data class Progress(val indexed: Int, val total: Int, val currentFile: String) :
             IndexingUiState()
 
+        data class Finalizing(val message: String) : IndexingUiState()
+
         object Completed : IndexingUiState()
 
         data class Error(val message: String) : IndexingUiState()
@@ -1444,6 +1446,10 @@ class WizardViewModel {
                     if (status.currentFile.isNotEmpty()) {
                         accumulatedFiles.add(status.currentFile)
                     }
+                }
+
+                is IndexingStatus.Finalizing -> {
+                    _indexingState.value = IndexingUiState.Finalizing(status.message)
                 }
 
                 is IndexingStatus.Completed -> {

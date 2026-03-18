@@ -144,7 +144,7 @@ actual object OllamaDownloader {
         val os = System.getProperty("os.name").lowercase()
         return when {
             os.contains("win") -> File(ollamaDir, "ollama.exe")
-            os.contains("mac") -> File(ollamaDir, "ollama")
+            os.contains("mac") -> File(ollamaDir, "Ollama.app/Contents/Resources/ollama")
             os.contains("nux") || os.contains("nix") -> File(ollamaDir, "ollama")
             else -> null
         }

@@ -146,6 +146,17 @@ fun WindowScope.WindowFrame(
                 }
             }
             
+            // macOS: Status indicator in top-right (native title bar doesn't include our custom controls)
+            if (!isCustomWindow) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 12.dp, end = 16.dp)
+                ) {
+                    StatusIndicator(status = ollamaStatus)
+                }
+            }
+            
             // Thinking Glow Indicator (Bottom Overlay)
             if (isThinking && FeatureDriver.shouldEnableRgbThinkingIndicator) {
                 ThinkingIndicator(modifier = Modifier.align(Alignment.BottomCenter))
