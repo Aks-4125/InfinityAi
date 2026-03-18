@@ -17,7 +17,7 @@ import kotlinx.serialization.Serializable
 
 /**
  * Fallback cloud backend — uses the GitHub Models API.
- * Endpoint: https://models.inference.ai.azure.com/chat/completions
+ * Endpoint: https://models.github.ai/inference/chat/completions
  * Auth: Bearer token (GitHub PAT with Models permission).
  * Supports model selection (e.g. "openai/gpt-4o", "anthropic/claude-3.5-sonnet").
  */
@@ -72,7 +72,7 @@ class GitHubModelsBackend(
         val body = json.encodeToString(GitHubCompletionRequest.serializer(), request)
         
         // Azure Endpoint (Standard for GitHub Models)
-        val endpoint = "https://models.inference.ai.azure.com/chat/completions"
+        val endpoint = "https://models.github.ai/inference/chat/completions"
         
         println("GitHubModelsBackend: Sending request to $endpoint")
         println("GitHubModelsBackend: Model=${request.model}")

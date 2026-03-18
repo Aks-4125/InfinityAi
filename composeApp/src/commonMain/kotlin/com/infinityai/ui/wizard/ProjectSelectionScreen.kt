@@ -110,10 +110,9 @@ fun ProjectSelectionScreen(viewModel: WizardViewModel) {
                     }
                 }
                 
-                if (FeatureDriver.shouldEnableProjectSelection && FeatureDriver.shouldEnableSingleFileSelection) {
-                    Spacer(Modifier.width(16.dp))
-                }
-
+                // Single file selection commented out —
+                // Projects must be directories with .ai folder
+                /*
                 if (FeatureDriver.shouldEnableSingleFileSelection) {
                     GlassButton(
                         onClick = {
@@ -128,6 +127,7 @@ fun ProjectSelectionScreen(viewModel: WizardViewModel) {
                         }
                     }
                 }
+                */
             }
 
             Spacer(Modifier.height(32.dp))

@@ -182,7 +182,7 @@ JVM-only, Spring-dependent. Only relevant if a backend server is added later.
 
 | Property | Value |
 |----------|-------|
-| **Endpoint** | `https://models.inference.ai.azure.com/chat/completions` |
+| **Endpoint** | `https://models.github.ai/inference/chat/completions` |
 | **Models** | GPT-4o, GPT-4o-mini, Llama, Mistral (free tier) |
 | **Tool Calling** | ✅ Fully supported (OpenAI-compatible format) |
 | **Cost** | Free with GitHub PAT (rate-limited) |

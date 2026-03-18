@@ -38,14 +38,17 @@ import com.infinityai.common.AppStrings
 @Composable
 fun OllamaSetupScreen(viewModel: WizardViewModel) {
     val status by viewModel.ollamaStatus.collectAsState()
+    val isCloudBackend = viewModel.appConfig.activeBackend == com.infinityai.config.BackendType.GITHUB_MODELS
 
     WizardStepLayout(
-        title = AppStrings.Title.SETUP_OLLAMA,
-        subtitle = "Ensure the Ollama service is running.",
+        title = if (isCloudBackend) "Local Embeddings Setup" else AppStrings.Title.SETUP_OLLAMA,
+        subtitle = if (isCloudBackend) 
+            "GitHub Models require a local embedding engine for private codebase indexing." 
+        else "Ensure the Ollama service is running.",
         onBack = { viewModel.previousStep() },
         onNext = { viewModel.nextStep() },
-        nextEnabled = status is OllamaStatus.Running,
-        nextLabel = AppStrings.Action.NEXT_SELECT_MODEL
+        nextEnabled = status is OllamaStatus.Running || (!isCloudBackend && status is OllamaStatus.ModelMissing),
+        nextLabel = if (isCloudBackend) "Next: Select Project" else AppStrings.Action.NEXT_SELECT_MODEL
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -74,8 +77,8 @@ fun OllamaSetupScreen(viewModel: WizardViewModel) {
                         }
                     }
                 }
-                is OllamaStatus.Installing -> {
-                    // Show download/launch progress
+                is OllamaStatus.Installing, is OllamaStatus.DownloadingModel -> {
+                    // Show download/launch progress (works for both Ollama install and model download)
                     val downloadProgress by viewModel.downloadProgress.collectAsState()
                     val downloadMessage by viewModel.downloadMessage.collectAsState()
                     val downloadFilename by viewModel.downloadFilename.collectAsState()
@@ -88,12 +91,45 @@ fun OllamaSetupScreen(viewModel: WizardViewModel) {
                         downloadPath = downloadLocation,
                         cancelButton = if (downloadProgress > 0.0 && downloadProgress < 1.0) {
                             {
-                                GlassButton(onClick = { viewModel.cancelOllamaDownload() }) {
+                                GlassButton(onClick = { 
+                                    if (status is OllamaStatus.DownloadingModel) viewModel.cancelModelDownload()
+                                    else viewModel.cancelOllamaDownload() 
+                                }) {
                                     Text("Cancel Download", style = GlassTypography.labelLarge, color = MaterialTheme.colorScheme.error)
                                 }
                             }
                         } else null
                     )
+                }
+                is OllamaStatus.ModelMissing -> {
+                    if (isCloudBackend) {
+                        // Cloud AI: Ollama is running but embedding model is missing
+                        Text(
+                            "Embedding Model Required",
+                            color = MaterialTheme.colorScheme.tertiary,
+                            style = MaterialTheme.typography.titleLarge
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            "Ollama is running. A small local embedding model is needed to privately index your codebase. " +
+                            "Only retrieved context snippets are sent to GitHub Models during conversations.",
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Spacer(Modifier.height(16.dp))
+                        GlassButton(onClick = { viewModel.downloadModel() }) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Download, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface)
+                                Spacer(Modifier.width(8.dp))
+                                Text("Download Embeddings Engine", style = GlassTypography.labelLarge)
+                            }
+                        }
+                    } else {
+                        // Local AI: models missing, user proceeds to ModelSelection screen
+                        Text("Ollama is running.", color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.titleLarge)
+                        Spacer(Modifier.height(8.dp))
+                        Text("Click Next to select and download models.", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
+                    }
                 }
                 is OllamaStatus.NotInstalled -> {
                     if (com.infinityai.platform.FeatureDriver.shouldUseBundledOllama) {

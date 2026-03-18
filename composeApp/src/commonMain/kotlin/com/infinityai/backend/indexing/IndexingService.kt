@@ -126,11 +126,13 @@ class IndexingService(
 
                 jobs.forEach { it.join() }
 
+                send(IndexingStatus.Progress(totalFiles, totalFiles, "Saving index…"))
                 vectorDb.save()
                 logger("Indexing completed. Saved ${vectorDb.count()} docs to DB.")
 
                 // Build keyword index if available
                 if (keywordIndex != null) {
+                    send(IndexingStatus.Progress(totalFiles, totalFiles, "Building keyword index…"))
                     logger("Building keyword index...")
                     val allDocs = vectorDb.listFiles()
                     allDocs.forEach { filePath ->
@@ -143,20 +145,15 @@ class IndexingService(
                 }
 
                 // Hive Mind: Generate Knowledge Graph
+                send(IndexingStatus.Progress(totalFiles, totalFiles, "Generating Code Anchors (Knowledge Graph)…"))
                 logger("Generating Code Anchors (Knowledge Graph)...")
                 val kgGenerator = KnowledgeGraphGenerator(ollamaClient, chatModel)
                 val filePaths = files.map { it.path }
                 val kgJson = kgGenerator.generateGraph(filePaths)
                 
                 // Save KG to .ai folder
-                // rootPath usually points to project root.
-                // We need to write to $rootPath/.ai/knowledge_graph.json
-                // But we are in commonMain, need PlatformStorage.
-                // PlatformStorage is available via expectation.
                 try {
                    val aiDir = if (rootPath.endsWith("/") || rootPath.endsWith("\\")) "${rootPath}.ai" else "${rootPath}/.ai"
-                   // We need to ensure dir exists - PlatformStorage doesn't have mkdirs exposed in common interface easily except via writeText? 
-                   // PlatformStorage.writeText handles parent creation.
                    val kgPath = "$aiDir/knowledge_graph.json"
                    com.infinityai.platform.PlatformStorage.writeText(kgPath, kgJson)
                    logger("Saved Knowledge Graph to $kgPath")

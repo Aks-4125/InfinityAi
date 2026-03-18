@@ -14,7 +14,7 @@ InfinityAI is a local, privacy-focused AI coding assistant built with Kotlin Mul
 - **Hive Mind (Knowledge Graph):** AI-generated architectural map of your project for intelligent context injection.
 - **Smart/Differential Indexing:** Only re-indexes new or modified files, dramatically speeding up re-opens.
 - **Incremental Indexing:** File watcher triggers real-time index updates on file create/modify/delete.
-- **Reasoning Model Support:** Native `<think>` tag parsing and collapsible "Thinking" UI for DeepSeek-R1, Qwen3, and other reasoning models.
+- **Reasoning Model Support:** Native `<think>` tag parsing and collapsible "Thinking" UI for Qwen3.5, Qwen3, and other reasoning models.
 - **Streaming Responses:** Real-time token-by-token streaming with progressive UI updates.
 - **Multi-line Text Selection:** Select and copy multi-line text from AI responses for easy code extraction.
 - **Multi-Platform:** Targets Desktop (JVM) and Android.
@@ -35,12 +35,8 @@ InfinityAI is a local, privacy-focused AI coding assistant built with Kotlin Mul
 - **AI Engine:** Ollama (Local LLM server)
 - **Models:**
     - **Chat (Selectable):**
-        - `qwen3:8b` — Default. Reasoning + coding with thinking mode (~4.9GB). Apache 2.0.
+        - `qwen3.5:9b` — Default. Latest reasoning + coding with thinking mode (~5.5GB). Apache 2.0.
         - `qwen3:14b` — Stronger reasoning and deeper analysis (~9.0GB). Apache 2.0.
-        - `deepseek-r1:8b` — Fast reasoning, low resource usage (~4.7GB). MIT License.
-        - `deepseek-r1:14b` — Stronger reasoning (~9GB). MIT License.
-        - `qwen2.5-coder:7b` — General coding tasks (~4.7GB). Qwen License.
-        - `qwen2.5-coder:14b` — Large codebase & refactoring (~9GB). Qwen License.
     - **Embeddings:** `qwen3-embedding:0.6b` (1024 dimensions)
 - **Networking:** Ktor Client
 - **Serialization:** Kotlinx Serialization
@@ -130,7 +126,7 @@ A platform-agnostic Kotlin Multiplatform module containing the new reasoning arc
 - **`ReasoningBackend`** — Interface for pluggable AI backends (`isAvailable()`, `generateResponse()`).
 - **`EmbeddingProvider`** — Interface for pluggable embedding generation (`generateEmbedding()`, `isAvailable()`).
 - **`ReasoningEngine`** — Strategy pattern dispatcher. Holds one active backend, supports runtime switching.
-- **`GitHubModelsBackend`** — GitHub Models API integration (free-tier fallback, OpenAI-compatible endpoint).
+- **`GitHubModelsBackend`** — GitHub Models API integration (used for cloud-backed chat, requires PAT).
 
 ##### Prompt System (`com.infinityai.prompt`)
 - **`StructuredPrompt`** — Type-safe data class replacing inline prompt string construction. Contains `query`, `rankedFiles`, `codeSnippets`, `projectStructure`, `knowledgeGraph`, `conversationHistory`, and `metadata` (including `queryType` and `isFollowUp` from the Query Plan).
@@ -237,7 +233,7 @@ A singleton object controlling feature availability:
 - `TIMEOUT_CONNECT` / `TIMEOUT_GENERATE_RETRY_BASE` — Network timeout values.
 
 ### Runtime Configuration
-- **Chat Model:** Selectable from 6 options (Qwen3 8B/14B, DeepSeek-R1 8B/14B, Qwen2.5-Coder 7B/14B) with license info.
+- **Chat Model:** Selectable from 2 options (Qwen3.5 9B, Qwen3 14B) with license info.
 - **Context Window Size:** Configurable (`_contextWindowSize`, default 32768 tokens).
 - **Backend Selection:** Configurable via `.ai/config.yaml`:
     - **Ollama (Default):** Local, offline processing. Zero configuration beyond Ollama installation.
@@ -317,7 +313,7 @@ When reopening a previously indexed project:
 ## 7. Future Considerations
 - ~~**Semantic Search:** Improving chunking strategies (AST-aware chunking).~~ ✅ Implemented via regex-based boundary detection in `TextChunker`.
 - ~~**Query Intelligence:** Smarter query classification and dynamic retrieval.~~ ✅ Implemented via enhanced `QueryPlanner` with 12 types, confidence scoring, and dynamic strategies.
-- **Cloud Backend Activation:** Connect `GitHubModelsBackend` with real API credentials and OAuth flow.
+- **Cloud Backend Activation:** `GitHubModelsBackend` is actively connected and functions using user-provided GitHub PATs.
 - **Multi-Tab Context:** Sharing context across multiple open chat tabs.
 - **Project-Level Summaries:** LLM-generated architectural summaries for README auto-generation.
 - **Plugin System:** Extensible architecture for custom tools and integrations.

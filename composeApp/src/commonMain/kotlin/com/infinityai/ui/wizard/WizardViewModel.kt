@@ -107,8 +107,8 @@ class WizardViewModel {
     private val ollamaManager = OllamaManager()
     private val ollamaClient = OllamaClient()
 
-    // Config — must be declared before fields that reference it
-    private var appConfig: AppConfig = AppConfig()
+    var appConfig: AppConfig = AppConfig()
+        private set
 
     // CopilotBackend removed - using GitHubModelsBackend for GitHub ecosystem
     private var githubModelsBackend: GitHubModelsBackend? = null
@@ -158,6 +158,50 @@ class WizardViewModel {
         _selectedWorkspace.value = workspace
     }
 
+    // --- Provider Selection State ---
+    // Tracks whether user has selected a provider on the ProviderSelection screen
+    private var _providerSelected = false
+
+
+
+    /**
+     * Called when user picks a provider on the ProviderSelection screen.
+     * Sets the active backend and navigates to the appropriate next step.
+     */
+    fun selectProvider(backend: BackendType) {
+        _providerSelected = true
+        appConfig = appConfig.copy(activeBackend = backend)
+        log("Provider selected: $backend")
+
+        when (backend) {
+            BackendType.OLLAMA, BackendType.GITHUB_MODELS -> {
+                // Cloud models ALSO need Ollama for embeddings
+                // For GitHub Models, we still go to GitHubTokenSetup first.
+                // Auto-setup will be triggered when they submit a valid token.
+                if (backend == BackendType.OLLAMA) {
+                    scope.launch(Dispatchers.IO) {
+                        checkOllamaService()
+                    }
+                    _currentStep.value = WizardStep.OllamaSetup
+                } else {
+                    // Create GitHubModelsBackend early if token is already available from pre-loaded config
+                    if (appConfig.githubToken.isNotBlank()) {
+                        val cloudBackend = GitHubModelsBackend(
+                            token = appConfig.githubToken,
+                            model = appConfig.cloudModel
+                        )
+                        githubModelsBackend = cloudBackend
+                        reasoningEngine.switchBackend(cloudBackend)
+                        log("✅ Pre-switched reasoning backend to GitHub Models (${appConfig.cloudModel})")
+                    } else {
+                        log("⚠️ GitHub token not yet available — backend will be switched after config load.")
+                    }
+                    _currentStep.value = WizardStep.GitHubTokenSetup
+                }
+            }
+        }
+    }
+
     // GPU Type state (detected on init)
     private val _gpuType = MutableStateFlow(GpuType.CPU_ONLY)
     val gpuType = _gpuType.asStateFlow()
@@ -178,16 +222,9 @@ class WizardViewModel {
             log("Preloading config from: $configRoot")
             loadAndApplyConfig(configRoot)
 
-            // 3. Auto-setup Ollama (bundled mode)
-            if (appConfig.activeBackend == BackendType.OLLAMA) {
-                if (FeatureDriver.shouldUseBundledOllama) {
-                    autoSetupOllama()
-                } else {
-                    log("Backend is Ollama (legacy mode). Triggering warmup...")
-                    checkOllamaService()
-                    preloadModelAndCheckHealth()
-                }
-            }
+            // 3. Auto-setup Ollama is now deferred until provider selection.
+            //    It will be triggered by selectProvider(BackendType.OLLAMA).
+            log("Ollama auto-setup deferred to provider selection.")
         }
 
         // Listen to File Events
@@ -240,50 +277,66 @@ class WizardViewModel {
     fun nextStep() {
         when (_currentStep.value) {
             WizardStep.Welcome -> {
-                // Skip Ollama Setup & Model Selection if using Cloud Backend
-                if (appConfig.activeBackend != BackendType.OLLAMA) {
-                    _currentStep.value = WizardStep.ProjectSelection
-                    return
-                }
+                // Always go to Provider Selection first
+                _currentStep.value = WizardStep.ProviderSelection
+            }
 
-                // Bundled mode: skip OllamaSetup if Ollama is already running
-                if (FeatureDriver.shouldUseBundledOllama && _ollamaStatus.value == OllamaStatus.Running) {
+            WizardStep.ProviderSelection -> {
+                // Navigation handled by selectProvider() — this case is a safety fallback
+                if (appConfig.activeBackend != BackendType.OLLAMA) {
+                    _currentStep.value = WizardStep.GitHubTokenSetup
+                } else {
+                    _currentStep.value = WizardStep.OllamaSetup
+                    checkOllamaService()
+                }
+            }
+
+            WizardStep.OllamaSetup -> {
+                if (appConfig.activeBackend == BackendType.GITHUB_MODELS) {
+                    // Cloud AI skips ModelSelection — embedding was downloaded on this screen
+                    _currentStep.value = WizardStep.ProjectSelection
+                } else {
                     _currentStep.value = WizardStep.ModelSelection
                     checkSelectedModelAvailability()
-                    return
                 }
+            }
 
-                // Fallback: show manual setup screen
+            WizardStep.ModelSelection -> _currentStep.value = WizardStep.ProjectSelection
+
+            WizardStep.GitHubTokenSetup -> {
+                // Cloud AI: Token Setup -> Ollama Setup (for embeddings)
                 _currentStep.value = WizardStep.OllamaSetup
                 checkOllamaService()
             }
 
-            WizardStep.OllamaSetup -> {
-                _currentStep.value = WizardStep.ModelSelection
-                checkSelectedModelAvailability()
+            WizardStep.ProjectSelection -> {
+                _currentStep.value = WizardStep.Indexing
             }
-
-            WizardStep.ModelSelection -> _currentStep.value = WizardStep.ProjectSelection
-            WizardStep.ProjectSelection -> _currentStep.value = WizardStep.Indexing
             else -> {}
         }
     }
 
     fun previousStep() {
         when (_currentStep.value) {
-            WizardStep.OllamaSetup -> _currentStep.value = WizardStep.Welcome
-            WizardStep.ModelSelection -> {
-                // If bundled mode skipped OllamaSetup, go back to Welcome
-                if (FeatureDriver.shouldUseBundledOllama && appConfig.activeBackend == BackendType.OLLAMA) {
-                    _currentStep.value = WizardStep.Welcome
+            WizardStep.ProviderSelection -> _currentStep.value = WizardStep.Welcome
+
+            WizardStep.OllamaSetup -> {
+                if (appConfig.activeBackend == BackendType.GITHUB_MODELS) {
+                    _currentStep.value = WizardStep.GitHubTokenSetup
                 } else {
-                    _currentStep.value = WizardStep.OllamaSetup
+                    _currentStep.value = WizardStep.ProviderSelection
                 }
             }
 
+            WizardStep.ModelSelection -> {
+                _currentStep.value = WizardStep.OllamaSetup
+            }
+
+            WizardStep.GitHubTokenSetup -> _currentStep.value = WizardStep.ProviderSelection
+
             WizardStep.ProjectSelection -> {
-                if (appConfig.activeBackend != BackendType.OLLAMA) {
-                    _currentStep.value = WizardStep.Welcome
+                if (appConfig.activeBackend == BackendType.GITHUB_MODELS) {
+                    _currentStep.value = WizardStep.OllamaSetup
                 } else {
                     _currentStep.value = WizardStep.ModelSelection
                 }
@@ -346,13 +399,14 @@ class WizardViewModel {
 
     private fun checkOllamaService() {
         scope.launch {
-            if (appConfig.activeBackend != BackendType.OLLAMA) {
-                _ollamaStatus.value = OllamaStatus.Running
-                return@launch
-            }
             _ollamaStatus.value = OllamaStatus.Checking
             if (ollamaManager.isOllamaRunning()) {
-                _ollamaStatus.value = OllamaStatus.Running
+                if (appConfig.activeBackend == BackendType.GITHUB_MODELS) {
+                    // Cloud AI: check if embedding model exists too
+                    preloadModelAndCheckHealth()
+                } else {
+                    _ollamaStatus.value = OllamaStatus.Running
+                }
             } else if (ollamaManager.isOllamaInstalled()) {
                 _ollamaStatus.value = OllamaStatus.NotRunning
             } else {
@@ -516,51 +570,55 @@ class WizardViewModel {
                 log("Error downloading $modelEmbedding: ${e.message}")
             }
 
-            // 2. Download Selected Chat Model
-            val chatModel = _selectedChatModel.value
-            _downloadFilename.value = chatModel
-            _downloadLocation.value = "Ollama models repository"
-            _downloadMessage.value = "Downloading chat model…"
-            _downloadProgress.value = 0.0
+            // 2. Download Selected Chat Model (Only if Local AI backend)
+            var chatModelSuccess = true
+            
+            if (appConfig.activeBackend == BackendType.OLLAMA) {
+                chatModelSuccess = false
+                val chatModel = _selectedChatModel.value
+                _downloadFilename.value = chatModel
+                _downloadLocation.value = "Ollama models repository"
+                _downloadMessage.value = "Downloading chat model…"
+                _downloadProgress.value = 0.0
 
-            var chatModelSuccess = false
-            try {
-                val tags = ollamaClient.getTags()
-                if (tags.any { it.contains(chatModel) }) {
-                    chatModelSuccess = true
-                    log("$chatModel already exists.")
-                } else {
-                    ollamaClient.pullModelProgress(chatModel).collect { progress ->
-                        when (progress) {
-                            is com.infinityai.backend.PullProgress.Downloading -> {
-                                _downloadProgress.value = progress.progress
-                                val stats = formatDownloadProgress(
-                                    progress.completedBytes,
-                                    progress.totalBytes
-                                )
-                                val percent = (progress.progress * 100).toInt()
-                                _downloadMessage.value = "$percent% ($stats)"
-                            }
+                try {
+                    val tags = ollamaClient.getTags()
+                    if (tags.any { it.contains(chatModel) }) {
+                        chatModelSuccess = true
+                        log("$chatModel already exists.")
+                    } else {
+                        ollamaClient.pullModelProgress(chatModel).collect { progress ->
+                            when (progress) {
+                                is com.infinityai.backend.PullProgress.Downloading -> {
+                                    _downloadProgress.value = progress.progress
+                                    val stats = formatDownloadProgress(
+                                        progress.completedBytes,
+                                        progress.totalBytes
+                                    )
+                                    val percent = (progress.progress * 100).toInt()
+                                    _downloadMessage.value = "$percent% ($stats)"
+                                }
 
-                            is com.infinityai.backend.PullProgress.Completed -> {
-                                chatModelSuccess = true
-                                _downloadProgress.value = 1.0
-                            }
+                                is com.infinityai.backend.PullProgress.Completed -> {
+                                    chatModelSuccess = true
+                                    _downloadProgress.value = 1.0
+                                }
 
-                            is com.infinityai.backend.PullProgress.Status -> {
-                                _downloadMessage.value = "Status: ${progress.status}"
-                            }
+                                is com.infinityai.backend.PullProgress.Status -> {
+                                    _downloadMessage.value = "Status: ${progress.status}"
+                                }
 
-                            is com.infinityai.backend.PullProgress.Error -> {
-                                log("Error downloading $chatModel: ${progress.message}")
-                                _downloadMessage.value = "Error: ${progress.message}"
-                                _downloadFilename.value = ""
+                                is com.infinityai.backend.PullProgress.Error -> {
+                                    log("Error downloading $chatModel: ${progress.message}")
+                                    _downloadMessage.value = "Error: ${progress.message}"
+                                    _downloadFilename.value = ""
+                                }
                             }
                         }
                     }
+                } catch (e: Exception) {
+                    log("Error downloading $chatModel: ${e.message}")
                 }
-            } catch (e: Exception) {
-                log("Error downloading $chatModel: ${e.message}")
             }
 
             if (nomicSuccess && chatModelSuccess) {
@@ -1567,9 +1625,42 @@ class WizardViewModel {
     }
 
     fun navigateToChat() {
+        // Defensive: ensure reasoningEngine is on the correct backend before entering chat
+        ensureCorrectBackendActive()
         _currentStep.value = WizardStep.Chat
         // Auto-preload model when navigating to chat
         preloadModelAndCheckHealth()
+    }
+
+    /**
+     * Ensures [reasoningEngine] is pointing at the correct backend based on [appConfig.activeBackend].
+     * Safety net for cases where config was loaded but the engine wasn't switched.
+     */
+    private fun ensureCorrectBackendActive() {
+        when (appConfig.activeBackend) {
+            BackendType.GITHUB_MODELS -> {
+                if (githubModelsBackend != null) {
+                    reasoningEngine.switchBackend(githubModelsBackend!!)
+                    log("✅ [ensureBackend] Confirmed GitHub Models backend active.")
+                } else if (appConfig.githubToken.isNotBlank()) {
+                    // Token is available but backend was never created — create it now
+                    val backend = GitHubModelsBackend(
+                        token = appConfig.githubToken,
+                        model = appConfig.cloudModel
+                    )
+                    githubModelsBackend = backend
+                    reasoningEngine.switchBackend(backend)
+                    log("✅ [ensureBackend] Created and switched to GitHub Models backend (recovery).")
+                } else {
+                    log("⚠️ [ensureBackend] GITHUB_MODELS active but no token — falling back to Ollama.")
+                    appConfig = appConfig.copy(activeBackend = BackendType.OLLAMA)
+                    reasoningEngine.switchBackend(ollamaBackend)
+                }
+            }
+            BackendType.OLLAMA -> {
+                reasoningEngine.switchBackend(ollamaBackend)
+            }
+        }
     }
 
     /**
@@ -1721,18 +1812,8 @@ class WizardViewModel {
                     reasoningEngine.switchBackend(ollamaBackend)
                 } else {
                     log("Using Cloud Backend: ${appConfig.activeBackend} (Skipping Ollama setup)")
-                    // Ensure the correct backend is active (redundant if selectProject did its job, but safe)
-                    when (appConfig.activeBackend) {
-                        BackendType.GITHUB_MODELS -> githubModelsBackend?.let {
-                            reasoningEngine.switchBackend(
-                                it
-                            )
-                        }
-
-                        else -> {
-                            // fallback from copilot chat
-                        }
-                    }
+                    // Ensure the correct backend is active
+                    ensureCorrectBackendActive()
                 }
 
                 // Build QueryContext

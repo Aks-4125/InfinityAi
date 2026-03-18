@@ -73,7 +73,7 @@ fun WindowScope.WindowFrame(
     // Surface with 95% opacity and rounded corners
     Surface(
         modifier = Modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.background.copy(alpha = 0.92f),
+        color = MaterialTheme.colorScheme.background.copy(alpha = 0.90f),
         shape = if (isCustomWindow) RoundedCornerShape(16.dp) else androidx.compose.ui.graphics.RectangleShape, // No corners for native window
         border = if (isCustomWindow) androidx.compose.foundation.BorderStroke(
             width = 1.dp,

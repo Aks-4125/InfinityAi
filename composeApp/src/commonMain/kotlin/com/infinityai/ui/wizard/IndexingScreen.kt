@@ -37,15 +37,27 @@ fun IndexingScreen(viewModel: WizardViewModel) {
                 LinearProgressIndicator()
             }
             is WizardViewModel.IndexingUiState.Progress -> {
-                val filename = s.currentFile.replace("\\", "/").split("/").last()
-                Text(AppStrings.Label.processingFile(filename), color = MaterialTheme.colorScheme.onBackground)
-                Spacer(Modifier.height(8.dp))
-                if (s.total > 0) {
+                if (s.total > 0 && s.indexed >= s.total) {
+                    // Post-embedding phase (keyword index, knowledge graph, etc.)
+                    Text(s.currentFile, color = MaterialTheme.colorScheme.onBackground)
+                    Spacer(Modifier.height(16.dp))
+                    LinearProgressIndicator()
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        "All ${s.total} files embedded. Finalizing…",
+                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                } else if (s.total > 0) {
+                    val filename = s.currentFile.replace("\\", "/").split("/").last()
+                    Text(AppStrings.Label.processingFile(filename), color = MaterialTheme.colorScheme.onBackground)
+                    Spacer(Modifier.height(8.dp))
                     val progress = s.indexed.toFloat() / s.total.toFloat()
                     LinearProgressIndicator(progress = progress)
                     Spacer(Modifier.height(8.dp))
                     Text(AppStrings.Label.indexedFiles(s.indexed, s.total), color = MaterialTheme.colorScheme.onBackground)
                 } else {
+                    Text(s.currentFile.ifBlank { AppStrings.Message.INDEXING_PREPARING }, color = MaterialTheme.colorScheme.onBackground)
                     LinearProgressIndicator()
                 }
             }
