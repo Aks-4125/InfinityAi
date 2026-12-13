@@ -1,5 +1,7 @@
 # OllamaSetupScreen — UML Component Diagram
 
+> **Historical design snapshot.** Verify component names and behavior against the checked-in source before relying on this diagram.
+
 ```mermaid
 classDiagram
     class OllamaSetupScreen {

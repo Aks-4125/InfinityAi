@@ -1,5 +1,7 @@
 # InfinityAi — Application Flowchart
 
+> **Historical architecture snapshot.** The current runtime flow is documented in `../ARCHITECTURE.md`; verify this diagram against source before relying on it.
+
 ## Wizard Navigation Flow
 
 ```mermaid

@@ -1,0 +1,31 @@
+# InfinityAI
+
+> Kotlin Multiplatform / Compose Desktop code assistant. Ollama is the usable local backend. The checked-in GitHub Models backend currently has incomplete authentication; cloud mode must not be described as ready.
+
+## Documentation
+
+- [README](README.md): project overview, demo videos, screenshots, setup, and privacy/backend caveats
+- [AI agent instructions](AGENTS.md): source-of-truth rules, verified behavior, privacy boundaries, and validation
+- [Architecture](ARCHITECTURE.md): modules, runtime flows, data flow, and integration gaps
+- [Project guide](docs/PROJECT_GUIDE.md): repository map and implementation status
+- [Contributing](CONTRIBUTING.md): contribution expectations and build commands
+- [RAG architecture notes](docs/rag_architecture.md): active query/indexing path and unintegrated components
+- [Third-party notices](THIRD_PARTY_LICENSES.md): attribution and license texts for listed dependencies/models
+- [Sample workspace config](config.sample.yaml): supported flat configuration keys; contains no real credentials
+
+## Source entry points
+
+- [Gradle settings](settings.gradle.kts): configured modules and targets
+- [Compose app build](composeApp/build.gradle.kts): desktop target and packaging tasks
+- [Reasoning core build](reasoning-core/build.gradle.kts): shared reasoning module configuration
+- [App root](composeApp/src/commonMain/kotlin/App.kt): Compose UI routing
+- [Wizard view model](composeApp/src/commonMain/kotlin/com/infinityai/ui/wizard/WizardViewModel.kt): provider/workspace state and orchestration integration
+- [Indexing service](composeApp/src/commonMain/kotlin/com/infinityai/backend/indexing/IndexingService.kt): differential indexing, local embeddings, and knowledge-map generation
+- [Text chunker](composeApp/src/commonMain/kotlin/com/infinityai/backend/indexing/TextChunker.kt): regex-based declaration heuristics and fallback
+- [Query orchestrator](reasoning-core/src/commonMain/kotlin/com/infinityai/orchestration/QueryOrchestrator.kt): query plan, retrieval, prompt context, and generation
+- [GitHub Models backend](reasoning-core/src/commonMain/kotlin/com/infinityai/reasoning/GitHubModelsBackend.kt): cloud adapter; currently sends a placeholder authorization header
+- [Desktop vector database](composeApp/src/desktopMain/kotlin/com/infinityai/backend/indexing/VectorDatabase.desktop.kt): local JSON persistence and vector search
+
+## Important implementation boundaries
+
+Semantic vector retrieval is active. BM25/keyword and symbol-graph components are not connected to the active app path. `SecurityGuard` and `MetricsCollector` are also not wired into requests. Cloud prompts may include queries and retrieved source snippets; local index storage does not make cloud requests private.

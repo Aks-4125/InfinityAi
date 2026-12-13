@@ -1,5 +1,7 @@
 # InfinityAi — Presentation Notes
 
+> **Historical presentation draft.** It contains outdated claims about offline-only operation, platform targets, backends, models, and security. Do not use it as current product documentation; refer to `README.md` and `ARCHITECTURE.md`.
+
 ---
 
 ## 1. What is InfinityAi?

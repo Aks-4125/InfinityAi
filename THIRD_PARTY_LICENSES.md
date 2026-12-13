@@ -1,15 +1,15 @@
 # Third-Party Licenses
 
-> **Built with Qwen**
+> **Models currently selected by the application:** Qwen3.5 9B (default chat), Qwen3 14B (alternate chat), and Qwen3-Embedding 0.6B (embeddings). Models are obtained through Ollama and are not bundled in this repository.
 
-This application uses open-source models and libraries. Below are the full license texts applicable to the third-party components included in this software.
+This application uses open-source models and libraries. Review the upstream license for the exact artifact/version you use or distribute; this document is an attribution aid, not legal advice.
 
 ---
 
 ## Components by License
 
 ### Apache License 2.0
-- [Qwen2.5-Coder](https://huggingface.co/Qwen/Qwen2.5-Coder-7B-Instruct) (7B & 14B) — Chat Models by Alibaba Cloud
+- Qwen3.5 9B and Qwen3 14B — Chat models by Alibaba Cloud (Qwen)
 - [Qwen3-Embedding](https://huggingface.co/Qwen/Qwen3-Embedding-0.6B) (0.6B) — Embedding Model by Alibaba Cloud
 - [Kotlin](https://github.com/JetBrains/kotlin) — Programming Language by JetBrains
 - [Compose Multiplatform](https://github.com/JetBrains/compose-multiplatform) — UI Framework by JetBrains
@@ -19,7 +19,6 @@ This application uses open-source models and libraries. Below are the full licen
 
 ### MIT License
 - [Ollama](https://github.com/ollama/ollama) — Local LLM Runtime
-- [DeepSeek-R1](https://github.com/deepseek-ai/DeepSeek-R1) (7B & 14B) — Reasoning Models by DeepSeek
 - [Compottie](https://github.com/nicktaranov/compottie) — Lottie Animation Library
 
 ---
@@ -213,7 +212,6 @@ END OF TERMS AND CONDITIONS
 MIT License
 
 Copyright (c) 2024 Ollama
-Copyright (c) 2025 DeepSeek
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

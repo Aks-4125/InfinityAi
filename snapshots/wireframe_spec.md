@@ -1,5 +1,7 @@
 # InfinityAI Wireframe Specification
 
+> **Historical design snapshot.** This is illustrative UI documentation, not a guarantee of current behavior. Use `README.md` and `ARCHITECTURE.md` for current features and implementation status.
+
 This document details the UI structure and user flow for the InfinityAI application.
 
 ## 1. Application Frame (`App.kt`)

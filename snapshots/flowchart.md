@@ -1,5 +1,7 @@
 # InfinityAI Technical Flowcharts
 
+> **Historical architecture snapshot.** The current runtime flow is documented in `../ARCHITECTURE.md`; verify this diagram against source before relying on it.
+
 This document outlines the core data and control flows within the application.
 
 ## 1. High-Level System Architecture

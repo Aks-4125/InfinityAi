@@ -1,33 +1,56 @@
 # InfinityAi
 
-**InfinityAi** is a privacy-first, offline AI Code Assistant built with Kotlin Multiplatform (KMP) and JetBrains Compose. Run a powerful AI assistant directly on your desktop (Windows/macOS) — no cloud, no data leaves your machine. Powered by **Qwen3.5** and **Qwen3** via Ollama.
+**InfinityAi** is a desktop AI code assistant built with Kotlin Multiplatform and Compose. It indexes project files locally, retrieves code context, and can use Ollama for local chat. An experimental GitHub Models backend is also present, but its authorization wiring is not currently functional; see [Privacy and backend status](#privacy-and-backend-status).
+
+Watch the [offline workflow](https://www.youtube.com/watch?v=Pq24uvldOTU) or the [GitHub Models workflow](https://www.youtube.com/watch?v=zsin9JOMpq4). The cloud demo represents an intended workflow; cloud authentication is currently incomplete in this checkout.
 
 ## ✨ Key Features
 
-- **100% Offline & Private** — All processing happens locally via Ollama. Your code never leaves your machine.
-- **RAG-Powered Code Understanding** — Indexes your entire codebase into a vector database for context-aware AI answers.
-- **Hybrid Retrieval** — Combines embedding similarity, BM25 keyword search, and symbol-graph boosting with dynamic per-query weight tuning.
-- **Intelligent Query Planning** — 12-type query classifier with confidence scoring, entity extraction, conversation-aware follow-up detection, and dynamic retrieval strategy selection.
+- **Local code indexing** — Embeddings and the vector index are stored locally; Ollama is used for embeddings.
+- **Context-aware Q&A** — Retrieves semantically similar code chunks, adds project structure, optional knowledge-graph context, conversation history, and explicit file references.
+- **Query planning** — 12-type query classifier with confidence scoring, entity extraction, follow-up detection, and retrieval strategy selection. BM25 and symbol graph components exist, but are not wired into the app's active retrieval path.
 - **Modular Reasoning Engine** — Pluggable backend architecture supporting Ollama (local) and GitHub Models.
 - **Hive Mind (Knowledge Graph)** — AI-generated architectural map of your project, injected into prompts for deeper understanding.
-- **Smart/Differential Indexing** — Re-opening a project only re-indexes new or modified files. Deleted files are auto-cleaned.
-- **AST-Aware Code Chunking** — Regex-based function/class boundary detection keeps logical code units together during indexing.
-- **Incremental File Watching** — Real-time file system monitoring triggers instant re-indexing on file changes.
+- **Heuristic code chunking** — Regex-based declaration boundary detection with line-based fallback; this is not AST parsing.
+- **Differential indexing** — Re-indexes changed/new files and removes deleted files when indexing a workspace.
+- **File watching** — Workspace file changes can trigger incremental re-indexing or removal.
 - **Reasoning Model Support** — Collapsible "Thinking" UI for Qwen3.5 and Qwen3 chain-of-thought reasoning with `<think>` tag parsing.
 - **Streaming Responses** — Real-time token-by-token response streaming with live UI updates.
 - **Rich Markdown Rendering** — Collapsible sections, syntax-labeled code blocks with copy-to-clipboard, inline formatting (bold, italic, code), and bullet points.
 - **Multi-line Text Selection** — Select and copy multi-line text from AI responses for easy code extraction.
-- **Multi-Model Selection** — Choose from Qwen3.5 (9B) or Qwen3 (14B) with license transparency.
+- **Multi-Model Selection** — Choose from Qwen3.5 (9B) or Qwen3 (14B).
 - **Configurable Context Window** — Adjustable context size (default 32k tokens) for larger projects.
-- **Chat Persistence** — Chats are saved per-project and restored on re-open.
+- **Chat Persistence** — Workspace chat tabs are saved and restored.
 - **Model Warm-Up** — Pre-loads the selected model into GPU/RAM for faster first response.
-- **Observability & Security** — Query metrics, latency tracking, and PII/secret scanning for cloud-safe prompts.
+- **Security/metrics components** — Security scanning and metrics classes exist in `reasoning-core`, but are not connected to the active chat flow.
 - **Glassmorphism UI** — Premium design system with glass-effect cards, liquid animated backgrounds, and dark mode.
 - **File Explorer** — Tree view with fuzzy search (exact, prefix, word-boundary, subsequence matching).
 - **Single File Mode** — Focus on a single file for quick AI-assisted code review.
 - **Multi-Tab Chat** — Open multiple chat sessions and file viewers in tabs.
 - **Stop Generation** — Cancel in-progress AI responses at any time.
-- **Cross-Platform** — Desktop (Windows, macOS).
+- **Desktop** — Compose Desktop JVM target; packaging tasks are provided for Windows and macOS.
+
+## Privacy and backend status
+
+With the **Ollama** backend, chat generation and embeddings use the local Ollama service. When using a cloud model, the user query and any retrieved source snippets included in the prompt are sent to the provider; embeddings and the local index remain on the device. Do not treat cloud mode as private/offline.
+
+The GitHub Models UI and backend classes are present, but `GitHubModelsBackend` currently sends a placeholder `Authorization` header instead of the configured token. Cloud authentication is therefore not functional as checked in. `secure_mode` is not a guarantee of prompt redaction: `SecurityGuard` is not wired into requests. Do not put a real token in tracked config files.
+
+Retrieval caveat: semantic vector search is active. `KeywordIndex`, BM25 scoring, and `SymbolGraph` are implemented as core components but are not populated/passed through the app's active retrieval wiring, so hybrid retrieval should not be advertised as an active feature.
+
+## Screenshots
+
+| Provider selection (dark theme) | Provider selection (light theme) |
+|---|---|
+| ![Provider selection screen in dark theme](screenshots/1.jpg) | ![Provider selection screen in light theme](screenshots/2.jpg) |
+
+| Ollama setup | Model selection |
+|---|---|
+| ![Ollama setup screen](screenshots/3.jpg) | ![Model selection screen](screenshots/4.jpg) |
+
+| Project selection | Indexing |
+|---|---|
+| ![Project selection screen](screenshots/5.jpg) | ![Indexing screen](screenshots/6.jpg) |
 
 ## 🚀 End User — Requirements & Setup
 
@@ -54,45 +77,17 @@
     -   Install or extract, then launch **InfinityAi**.
 
 4.  **First Launch Wizard**
-    -   The app will guide you through:
-        1.  ✅ **Ollama Check** — Verifies Ollama is running.
-        2.  📦 **Model Selection** — Choose a chat model (default: Qwen3.5 9B). The app downloads it for you.
-        3.  📂 **Project Selection** — Point to your codebase folder (or a single file).
-        4.  🔍 **Indexing** — The app indexes your code into a local vector database.
-        5.  💬 **Chat** — Start asking questions about your code!
+    -   The app guides you through:
+        1.  🤖 **Provider Selection** — Select local Ollama for the supported offline workflow. GitHub Models is shown in the UI, but its authentication is currently incomplete.
+        2.  ✅ **Ollama Setup** — The local service is required for chat and embeddings.
+        3.  📦 **Model Selection** — Choose a chat model (default: Qwen3.5 9B); Ollama downloads it if needed.
+        4.  📂 **Project Selection** — Point to your codebase folder (or a single file).
+        5.  🔍 **Indexing** — The app indexes your code into a local vector database.
+        6.  💬 **Chat** — Ask questions about your code.
 
 ### Configuring Backends
 
-InfinityAi supports multiple AI backends. By default, it uses **Ollama** (local, offline). You can optionally configure cloud backends for additional flexibility.
-
-#### **Ollama (Default)**
--   **Zero configuration** — Just install Ollama and you're ready.
--   **100% offline** — No API keys, no cloud dependencies.
--   **Recommended for privacy-sensitive projects.**
-
-#### **GitHub Models**
--   Use GitHub's free-tier cloud models (e.g., GPT-4o, Llama 3.1).
--   **Requires a GitHub Personal Access Token (PAT)** with appropriate permissions.
-
-**Setup:**
-1.  Create a `.ai` folder in your project root (if it doesn't exist).
-2.  Create a `config.yaml` file inside `.ai/` with the following content:
-
-```yaml
-# Active backend: "ollama" (default) or "github-models"
-backend: github-models
-
-# GitHub Personal Access Token (required for cloud backends)
-github_token: github_pat_YOUR_TOKEN_HERE
-
-# Cloud model name (for GitHub Models backend)
-cloud_model: gpt-4o
-
-# Security settings
-secure_mode: true
-```
-
-3.  Restart InfinityAi. It will now use GitHub Models for chat while still using local embeddings.
+Ollama is the usable local backend and requires no API token. Workspace configuration is loaded from `<project-root>/.ai/config.yaml`; see [`config.sample.yaml`](config.sample.yaml) for supported keys and defaults. GitHub Models configuration is present, but cloud authentication is incomplete in the current source, so do not rely on cloud mode or store a real token in tracked files.
 
 ---
 
@@ -168,6 +163,8 @@ This project includes custom Gradle tasks to generate native installers and port
 |------------------------------|---|---|---|
 | `qwen3.5:9b` (Default)       | ~5.5GB | General tasks with reasoning | Apache 2.0 |
 | `qwen3:14b`                  | ~9.0GB | Complex reasoning & large codebases | Apache 2.0 |
+
+Embeddings use `qwen3-embedding:0.6b` by default.
 
 ## Troubleshooting
 

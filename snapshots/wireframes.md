@@ -1,5 +1,7 @@
 # InfinityAI Visual Wireframes
 
+> **Historical design snapshot.** This is illustrative UI documentation, not a guarantee of current behavior. Use `README.md` and `ARCHITECTURE.md` for current features and implementation status.
+
 These wireframes represent the detailed design logic found in the [Wireframe Specification](wireframe_spec.md).
 
 ## 1. Welcome Screen

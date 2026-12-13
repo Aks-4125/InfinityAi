@@ -1,5 +1,7 @@
 # ModelSelectionScreen — UML Component Diagram
 
+> **Historical design snapshot.** Verify available model names against the checked-in source before relying on this diagram.
+
 ```mermaid
 classDiagram
     class ModelSelectionScreen {

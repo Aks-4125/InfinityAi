@@ -1,5 +1,7 @@
 # InfinityAI — Future Plans
 
+> **Planning document, not a status report.** Some feasibility statements and component references below predate the current `:reasoning-core` integration. Verify current behavior against `AGENTS.md` and `ARCHITECTURE.md`; do not treat proposed phases or checkboxes as implemented.
+
 ## Agent Mode with Tool Calling
 
 ### Background

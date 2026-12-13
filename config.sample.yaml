@@ -1,25 +1,22 @@
-# InfinityAi Configuration
-# Place this file at <project-root>/.ai/config.yaml
+# Sample workspace configuration.
+# Copy to <project-root>/.ai/config.yaml. Never commit a real token.
 
-# Active backend: "ollama" (default), "copilot", or "github-models"
-backend: copilot
+# Supported values: ollama, github-models
+backend: ollama
 
-# GitHub Personal Access Token (PAT)
-# Required for "copilot" and "github-models" backends.
-# Must have "Copilot Chat" permission enabled.
-github_token: github_pat_xyz
+# GitHub Models fields are included for reference only. Cloud auth is currently
+# incomplete in the application; the backend sends a placeholder auth header.
+github_token: REPLACE_WITH_YOUR_TOKEN
+cloud_model: openai/gpt-4o
 
-# Cloud Model (only for "github-models" backend)
-# Example: "gpt-4o", "Llama-3.1-405B-Instruct"// gpt4, azure todo add
-cloud_model: gpt-4.1
-
-# Local Models (optional overrides)
+# Ollama defaults used by the current application.
 ollama_chat_model: qwen3.5:9b
 ollama_embedding_model: qwen3-embedding:0.6b
 
-# Security
-secure_mode: true # scan sensitive information
-metrics_enabled: true
+# Context window size (tokens).
+context_window: 32768
 
-# Context window size (tokens). Default: 32768
-# context_window: 32768
+# These configuration values are parsed, but SecurityGuard/MetricsCollector
+# are not connected to the active chat request flow.
+secure_mode: true
+metrics_enabled: true

@@ -1,5 +1,7 @@
 # IndexingScreen — UML Component Diagram
 
+> **Historical design snapshot.** Verify indexing behavior against the checked-in source before relying on this diagram.
+
 ```mermaid
 classDiagram
     class IndexingScreen {
