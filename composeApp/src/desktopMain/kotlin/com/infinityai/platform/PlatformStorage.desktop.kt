@@ -12,7 +12,10 @@ actual object PlatformStorage {
         return appDir.absolutePath
     }
 
-    actual fun writeText(path: String, content: String) {
+    actual fun writeText(
+        path: String,
+        content: String,
+    ) {
         val file = File(path)
         file.parentFile?.mkdirs()
         file.writeText(content)
@@ -27,7 +30,19 @@ actual object PlatformStorage {
         return File(path).exists()
     }
 
+    actual fun isFile(path: String): Boolean {
+        return File(path).isFile
+    }
+
     actual fun getCurrentTimeMillis(): Long {
         return System.currentTimeMillis()
+    }
+
+    actual fun getUsableSpace(path: String): Long {
+         return File(path).usableSpace
+    }
+
+    actual fun getLastModified(path: String): Long {
+        return File(path).lastModified()
     }
 }

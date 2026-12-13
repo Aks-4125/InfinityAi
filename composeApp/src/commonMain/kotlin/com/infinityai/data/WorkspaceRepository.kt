@@ -9,14 +9,15 @@ class WorkspaceRepository {
     private val fileName = "workspaces.json"
     private val filePath: String
         get() {
-             val dir = PlatformStorage.getAppDataDir()
-             return if (dir.endsWith("/") || dir.endsWith("\\")) "${dir}$fileName" else "$dir/$fileName"
+            val dir = PlatformStorage.getAppDataDir()
+            return if (dir.endsWith("/") || dir.endsWith("\\")) "${dir}$fileName" else "$dir/$fileName"
         }
-    
-    private val jsonFormat = Json { 
-        prettyPrint = true 
-        ignoreUnknownKeys = true
-    }
+
+    private val jsonFormat =
+        Json {
+            prettyPrint = true
+            ignoreUnknownKeys = true
+        }
 
     fun saveWorkspace(workspace: ProjectWorkspace) {
         val current = getWorkspaces().toMutableList()
@@ -39,11 +40,11 @@ class WorkspaceRepository {
             emptyList()
         }
     }
-    
+
     fun getWorkspaceById(id: String): ProjectWorkspace? {
         return getWorkspaces().find { it.id == id }
     }
-    
+
     fun deleteWorkspace(id: String) {
         val current = getWorkspaces().filter { it.id != id }
         val json = jsonFormat.encodeToString(current)

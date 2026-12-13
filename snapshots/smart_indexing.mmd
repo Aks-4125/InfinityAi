@@ -1,0 +1,18 @@
+flowchart LR
+    A[Start Indexing] --> B[Walk File System]
+    B --> C[List Current Files]
+    C --> D[Load Existing DB]
+    D --> E{For Each File}
+    E -->|lastModified > dbTime| F[Changed]
+    E -->|Not in DB| G[New]
+    E -->|Unchanged| H[Skip]
+    D --> I{Files in DB not on disk?}
+    I -->|Yes| J[Remove Deleted]
+    F --> K[Chunk + Embed - Semaphore 2]
+    G --> K
+    K --> L[Store in VectorDB]
+    J --> L
+    L --> M[Save JSON]
+    M --> N[Generate Knowledge Graph]
+    N --> O[Save knowledge_graph.json]
+    O --> P[Completed]

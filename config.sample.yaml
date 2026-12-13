@@ -1,0 +1,22 @@
+# Sample workspace configuration.
+# Copy to <project-root>/.ai/config.yaml. Never commit a real token.
+
+# Supported values: ollama, github-models
+backend: ollama
+
+# GitHub Models fields are included for reference only. Cloud auth is currently
+# incomplete in the application; the backend sends a placeholder auth header.
+github_token: REPLACE_WITH_YOUR_TOKEN
+cloud_model: openai/gpt-4o
+
+# Ollama defaults used by the current application.
+ollama_chat_model: qwen3.5:9b
+ollama_embedding_model: qwen3-embedding:0.6b
+
+# Context window size (tokens).
+context_window: 32768
+
+# These configuration values are parsed, but SecurityGuard/MetricsCollector
+# are not connected to the active chat request flow.
+secure_mode: true
+metrics_enabled: true

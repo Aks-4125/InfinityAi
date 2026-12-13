@@ -15,3 +15,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "InfinityAi"
 include(":composeApp")
+include(":reasoning-core")
