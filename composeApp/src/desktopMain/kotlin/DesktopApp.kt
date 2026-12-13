@@ -20,7 +20,7 @@ import org.jetbrains.compose.resources.painterResource
 
 fun main() {
     val isMac = System.getProperty("os.name").lowercase().contains("mac")
-    val isCustomWindow = false//!isMac
+    val isCustomWindow = true//!isMac
 
     // todo later ----> manual skiko.renderApi
     
