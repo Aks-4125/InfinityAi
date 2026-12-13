@@ -1,21 +1,27 @@
 # InfinityAi
 
-**InfinityAi** is a privacy-first, offline AI Code Assistant built with Kotlin Multiplatform (KMP) and JetBrains Compose. Run a powerful AI assistant directly on your desktop (Windows/macOS) — no cloud, no data leaves your machine. Powered by **Qwen 2.5 Coder** and **DeepSeek-R1** via Ollama.
+**InfinityAi** is a privacy-first, offline AI Code Assistant built with Kotlin Multiplatform (KMP) and JetBrains Compose. Run a powerful AI assistant directly on your desktop (Windows/macOS) — no cloud, no data leaves your machine. Powered by **Qwen3.5** and **Qwen3** via Ollama.
 
 ## ✨ Key Features
 
 - **100% Offline & Private** — All processing happens locally via Ollama. Your code never leaves your machine.
 - **RAG-Powered Code Understanding** — Indexes your entire codebase into a vector database for context-aware AI answers.
+- **Hybrid Retrieval** — Combines embedding similarity, BM25 keyword search, and symbol-graph boosting with dynamic per-query weight tuning.
+- **Intelligent Query Planning** — 12-type query classifier with confidence scoring, entity extraction, conversation-aware follow-up detection, and dynamic retrieval strategy selection.
+- **Modular Reasoning Engine** — Pluggable backend architecture supporting Ollama (local) and GitHub Models.
 - **Hive Mind (Knowledge Graph)** — AI-generated architectural map of your project, injected into prompts for deeper understanding.
 - **Smart/Differential Indexing** — Re-opening a project only re-indexes new or modified files. Deleted files are auto-cleaned.
+- **AST-Aware Code Chunking** — Regex-based function/class boundary detection keeps logical code units together during indexing.
 - **Incremental File Watching** — Real-time file system monitoring triggers instant re-indexing on file changes.
-- **Reasoning Model Support** — Collapsible "Thinking" UI for DeepSeek-R1's chain-of-thought reasoning with `<think>` tag parsing.
+- **Reasoning Model Support** — Collapsible "Thinking" UI for Qwen3.5 and Qwen3 chain-of-thought reasoning with `<think>` tag parsing.
 - **Streaming Responses** — Real-time token-by-token response streaming with live UI updates.
 - **Rich Markdown Rendering** — Collapsible sections, syntax-labeled code blocks with copy-to-clipboard, inline formatting (bold, italic, code), and bullet points.
-- **Multi-Model Selection** — Choose from DeepSeek-R1 (7B/14B) or Qwen2.5-Coder (7B/14B) with license transparency.
+- **Multi-line Text Selection** — Select and copy multi-line text from AI responses for easy code extraction.
+- **Multi-Model Selection** — Choose from Qwen3.5 (9B) or Qwen3 (14B) with license transparency.
 - **Configurable Context Window** — Adjustable context size (default 32k tokens) for larger projects.
 - **Chat Persistence** — Chats are saved per-project and restored on re-open.
 - **Model Warm-Up** — Pre-loads the selected model into GPU/RAM for faster first response.
+- **Observability & Security** — Query metrics, latency tracking, and PII/secret scanning for cloud-safe prompts.
 - **Glassmorphism UI** — Premium design system with glass-effect cards, liquid animated backgrounds, and dark mode.
 - **File Explorer** — Tree view with fuzzy search (exact, prefix, word-boundary, subsequence matching).
 - **Single File Mode** — Focus on a single file for quick AI-assisted code review.
@@ -50,10 +56,43 @@
 4.  **First Launch Wizard**
     -   The app will guide you through:
         1.  ✅ **Ollama Check** — Verifies Ollama is running.
-        2.  📦 **Model Selection** — Choose a chat model (default: Qwen2.5-Coder 7B). The app downloads it for you.
+        2.  📦 **Model Selection** — Choose a chat model (default: Qwen3.5 9B). The app downloads it for you.
         3.  📂 **Project Selection** — Point to your codebase folder (or a single file).
         4.  🔍 **Indexing** — The app indexes your code into a local vector database.
         5.  💬 **Chat** — Start asking questions about your code!
+
+### Configuring Backends
+
+InfinityAi supports multiple AI backends. By default, it uses **Ollama** (local, offline). You can optionally configure cloud backends for additional flexibility.
+
+#### **Ollama (Default)**
+-   **Zero configuration** — Just install Ollama and you're ready.
+-   **100% offline** — No API keys, no cloud dependencies.
+-   **Recommended for privacy-sensitive projects.**
+
+#### **GitHub Models**
+-   Use GitHub's free-tier cloud models (e.g., GPT-4o, Llama 3.1).
+-   **Requires a GitHub Personal Access Token (PAT)** with appropriate permissions.
+
+**Setup:**
+1.  Create a `.ai` folder in your project root (if it doesn't exist).
+2.  Create a `config.yaml` file inside `.ai/` with the following content:
+
+```yaml
+# Active backend: "ollama" (default) or "github-models"
+backend: github-models
+
+# GitHub Personal Access Token (required for cloud backends)
+github_token: github_pat_YOUR_TOKEN_HERE
+
+# Cloud model name (for GitHub Models backend)
+cloud_model: gpt-4o
+
+# Security settings
+secure_mode: true
+```
+
+3.  Restart InfinityAi. It will now use GitHub Models for chat while still using local embeddings.
 
 ---
 
@@ -125,12 +164,10 @@ This project includes custom Gradle tasks to generate native installers and port
 
 ## Supported Models
 
-| Model | Size | Best For | License |
-|---|---|---|---|
-| `qwen2.5-coder:7b` (Default) | ~4.7GB | General coding tasks | Qwen License |
-| `qwen2.5-coder:14b` | ~9GB | Large codebases & refactoring | Qwen License |
-| `deepseek-r1:7b` | ~4.7GB | Fast reasoning, low resources | MIT License |
-| `deepseek-r1:14b` | ~9GB | Stronger reasoning & explanations | MIT License |
+| Model                        | Size | Best For | License |
+|------------------------------|---|---|---|
+| `qwen3.5:9b` (Default)       | ~5.5GB | General tasks with reasoning | Apache 2.0 |
+| `qwen3:14b`                  | ~9.0GB | Complex reasoning & large codebases | Apache 2.0 |
 
 ## Troubleshooting
 

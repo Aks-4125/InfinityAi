@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.ClickableText
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -24,8 +25,11 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -33,12 +37,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.infinityai.ui.component.GlassCard
+import com.infinityai.ui.util.MdBlock.Blockquote
 import com.infinityai.ui.util.MdBlock.Bullet
 import com.infinityai.ui.util.MdBlock.CodeBlock
 import com.infinityai.ui.util.MdBlock.Divider
 import com.infinityai.ui.util.MdBlock.Header
-import com.infinityai.ui.util.MdBlock.Paragraph
+import com.infinityai.ui.util.MdBlock.OrderedListItem
+import com.infinityai.ui.util.MdBlock.Table
 import com.infinityai.ui.theme.GlassTypography
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.BorderStroke
 
 @Composable
 fun MarkdownDisplay(
@@ -128,10 +137,17 @@ private fun CollapsibleHeaderSection(section: MarkdownSection.Collapsible) {
                 Spacer(Modifier.width(8.dp))
             }
 
+            val codeBackgroundColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+            val codeTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+            val linkColor = MaterialTheme.colorScheme.primary
+            val styledHeaderText = remember(section.header.text, codeBackgroundColor, codeTextColor, linkColor) {
+                parseInlineFormatting(section.header.text, codeBackgroundColor, codeTextColor, linkColor)
+            }
+
             Text(
-                text = section.header.text,
+                text = styledHeaderText,
                 style =
-                    GlassTypography.titleLarge.copy( // h6 -> titleLarge
+                    GlassTypography.titleLarge.copy(
                         fontSize = (20 - (section.header.level * 2)).coerceAtLeast(14).sp,
                         fontWeight = FontWeight.SemiBold,
                     ),
@@ -174,32 +190,22 @@ private fun getHeaderIcon(text: String): ImageVector? {
 @Composable
 private fun RenderBlock(block: MdBlock) {
     when (block) {
-        is Header -> { // Should be handled by CollapsibleSection, but if standalone...
-            // Logic handles headers as section starters. If we get here, it's a bug or nested unsupported.
-            // Just render text
-            Text(block.text, style = GlassTypography.titleLarge, color = MaterialTheme.colorScheme.onSurface) // h6 -> titleLarge
+        is Header -> {
+            Text(block.text, style = GlassTypography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
         }
-        is Paragraph -> RenderParagraph(block)
+        is MdBlock.Paragraph -> RenderParagraph(block)
         is CodeBlock -> RenderCodeBlock(block)
         is Bullet -> RenderBullet(block)
-        is Divider -> HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.2f)) // Divider -> HorizontalDivider
+        is OrderedListItem -> RenderOrderedListItem(block)
+        is Blockquote -> RenderBlockquote(block)
+        is Divider -> HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.2f))
+        is Table -> RenderTable(block)
     }
 }
 
 @Composable
-private fun RenderParagraph(block: Paragraph) {
-    val codeBackgroundColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-    val codeTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-    
-    val styledText = remember(block.text, codeBackgroundColor, codeTextColor) { 
-        parseInlineFormatting(block.text, codeBackgroundColor, codeTextColor) 
-    }
-    
-    Text(
-        text = styledText,
-        style = GlassTypography.bodyLarge.copy(lineHeight = 24.sp), 
-        color = MaterialTheme.colorScheme.onSurface,
-    )
+private fun RenderParagraph(block: MdBlock.Paragraph) {
+    FormattedText(text = block.text)
 }
 
 @Composable
@@ -268,41 +274,190 @@ private fun RenderCodeBlock(block: CodeBlock) {
 private fun RenderBullet(block: Bullet) {
     Row(modifier = Modifier.padding(start = 8.dp, bottom = 4.dp)) {
         Text("•", modifier = Modifier.padding(end = 8.dp), color = MaterialTheme.colorScheme.onSurface)
-        
-        val codeBackgroundColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-        val codeTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-        val styledText = remember(block.text, codeBackgroundColor, codeTextColor) { 
-             parseInlineFormatting(block.text, codeBackgroundColor, codeTextColor) 
-        }
-        
-        Text(text = styledText, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+        FormattedText(
+            text = block.text,
+            style = MaterialTheme.typography.bodyLarge,
+        )
     }
 }
 
-// Inline formatting parser
+@Composable
+private fun FormattedText(
+    text: String,
+    style: TextStyle = GlassTypography.bodyLarge.copy(lineHeight = 24.sp),
+    color: Color = MaterialTheme.colorScheme.onSurface,
+    modifier: Modifier = Modifier,
+) {
+    val codeBackgroundColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+    val codeTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val linkColor = MaterialTheme.colorScheme.primary
+    val uriHandler = LocalUriHandler.current
+
+    val styledText = remember(text, codeBackgroundColor, codeTextColor, linkColor) {
+        parseInlineFormatting(text, codeBackgroundColor, codeTextColor, linkColor)
+    }
+
+    ClickableText(
+        text = styledText,
+        style = style.merge(TextStyle(color = color)),
+        modifier = modifier,
+        onClick = { offset ->
+            styledText.getStringAnnotations(tag = "URL", start = offset, end = offset)
+                .firstOrNull()?.let { annotation ->
+                    try { uriHandler.openUri(annotation.item) } catch (_: Exception) {}
+                }
+        }
+    )
+}
+
+@Composable
+private fun RenderOrderedListItem(block: OrderedListItem) {
+    Row(modifier = Modifier.padding(start = 8.dp, bottom = 4.dp)) {
+        Text(
+            "${block.index}.",
+            modifier = Modifier.padding(end = 8.dp).widthIn(min = 20.dp),
+            color = MaterialTheme.colorScheme.onSurface,
+            style = MaterialTheme.typography.bodyLarge,
+        )
+        FormattedText(
+            text = block.text,
+            style = MaterialTheme.typography.bodyLarge,
+        )
+    }
+}
+
+@Composable
+private fun RenderBlockquote(block: Blockquote) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min)
+            .padding(vertical = 4.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .width(3.dp)
+                .fillMaxHeight()
+                .background(
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
+                    RoundedCornerShape(2.dp),
+                ),
+        )
+        Spacer(Modifier.width(12.dp))
+        FormattedText(
+            text = block.text,
+            style = GlassTypography.bodyLarge.copy(
+                lineHeight = 24.sp,
+                fontStyle = FontStyle.Italic,
+            ),
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
+        )
+    }
+}
+
+@Composable
+private fun RenderTable(block: Table) {
+    val scrollState = rememberScrollState()
+    val borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+    val codeBackgroundColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+    val codeTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+
+    androidx.compose.material3.Surface(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.3f),
+        border = BorderStroke(1.dp, borderColor)
+    ) {
+        Column(
+            modifier = Modifier
+                .horizontalScroll(scrollState)
+                .padding(4.dp)
+        ) {
+            // Header Row
+            Row(
+                modifier = Modifier
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f))
+                    .padding(vertical = 8.dp)
+            ) {
+                block.headers.forEach { header ->
+                    val styled = remember(header, codeBackgroundColor, codeTextColor) {
+                        parseInlineFormatting(header, codeBackgroundColor, codeTextColor)
+                    }
+                    Text(
+                        text = styled,
+                        style = GlassTypography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier
+                            .widthIn(min = 120.dp)
+                            .padding(horizontal = 8.dp)
+                    )
+                }
+            }
+
+            HorizontalDivider(color = borderColor)
+
+            // Data Rows
+            block.rows.forEachIndexed { index, row ->
+                val rowColor = if (index % 2 == 0) Color.Transparent else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.1f)
+
+                Row(
+                    modifier = Modifier
+                        .background(rowColor)
+                        .padding(vertical = 8.dp)
+                ) {
+                    block.headers.indices.forEach { colIndex ->
+                        val cellText = row.getOrElse(colIndex) { "" }
+                        val styled = remember(cellText, codeBackgroundColor, codeTextColor) {
+                            parseInlineFormatting(cellText, codeBackgroundColor, codeTextColor)
+                        }
+                        Text(
+                            text = styled,
+                            style = GlassTypography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier
+                                .widthIn(min = 120.dp)
+                                .padding(horizontal = 8.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Inline formatting parser — supports [links](url), **bold**, *italic*, `code`
 private fun parseInlineFormatting(
-    text: String, 
-    codeBackgroundColor: Color, 
-    codeTextColor: Color
+    text: String,
+    codeBackgroundColor: Color,
+    codeTextColor: Color,
+    linkColor: Color = Color(0xFF64B5F6),
 ): AnnotatedString {
     return buildAnnotatedString {
         var currentIndex = 0
 
-        // Simple regex strategy:
-        // We will just process one type of match at a time for simplicity or use a combined regex.
-        // A combined regex is safer to preserve order.
-        // Regex for **bold**, *italic*, `code`
-
-        val regex = "(\\*\\*.*?\\*\\*)|(\\*.*?\\*)|(`.*?`)".toRegex()
+        val regex = """(\[.*?\]\(.*?\))|(\*\*.*?\*\*)|(\*.*?\*)|(`.*?`)""".toRegex()
 
         regex.findAll(text).forEach { match ->
-            // Append plain text before match
             if (match.range.first > currentIndex) {
                 append(text.substring(currentIndex, match.range.first))
             }
 
             val value = match.value
             when {
+                value.startsWith("[") && value.contains("](") -> {
+                    val linkTextEnd = value.indexOf(']')
+                    val linkText = value.substring(1, linkTextEnd)
+                    val urlStart = value.indexOf('(', linkTextEnd) + 1
+                    val url = value.substring(urlStart, value.length - 1)
+                    pushStyle(SpanStyle(
+                        color = linkColor,
+                        textDecoration = TextDecoration.Underline,
+                    ))
+                    pushStringAnnotation(tag = "URL", annotation = url)
+                    append(linkText)
+                    pop()
+                    pop()
+                }
                 value.startsWith("**") -> {
                     val content = value.removePrefix("**").removeSuffix("**")
                     pushStyle(SpanStyle(fontWeight = FontWeight.Bold))
@@ -318,9 +473,9 @@ private fun parseInlineFormatting(
                 value.startsWith("`") -> {
                     val content = value.removePrefix("`").removeSuffix("`")
                     pushStyle(SpanStyle(
-                        fontFamily = FontFamily.Monospace, 
+                        fontFamily = FontFamily.Monospace,
                         background = codeBackgroundColor,
-                        color = codeTextColor
+                        color = codeTextColor,
                     ))
                     append(content)
                     pop()
@@ -329,7 +484,6 @@ private fun parseInlineFormatting(
             currentIndex = match.range.last + 1
         }
 
-        // Append remaining
         if (currentIndex < text.length) {
             append(text.substring(currentIndex))
         }

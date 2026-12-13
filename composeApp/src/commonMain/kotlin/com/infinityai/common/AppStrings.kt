@@ -61,6 +61,7 @@ object AppStrings {
         const val INITIALIZING_THOUGHT = "Initializing thought process..."
         const val INDEX_AND_CONTINUE = "Index & Continue"
         const val CREATE_NEW_PROJECT = "Create New Project"
+        const val COPY = "Copy"
     }
     
     object Label {

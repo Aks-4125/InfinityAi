@@ -63,42 +63,29 @@ fun GlassCard(
     shape: Shape = RoundedCornerShape(24.dp),
     content: @Composable BoxScope.() -> Unit,
 ) {
-    Box(modifier = modifier) {
-        // Background blur simulation (fills size of content)
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .clip(shape)
-                .background(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.15f),
-                            Color.White.copy(alpha = 0.05f),
-                            Color.White.copy(alpha = 0.02f)
-                        )
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.15f),
+                        Color.White.copy(alpha = 0.05f),
+                        Color.White.copy(alpha = 0.02f)
                     )
                 )
-        )
-
-        // Glass surface with Elevation and Border
-        androidx.compose.material3.Card(
-            modifier = Modifier
-                .border(
-                    width = 1.5.dp,
-                    brush = Brush.linearGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.4f),
-                            Color.White.copy(alpha = 0.1f),
-                            Color.White.copy(alpha = 0.6f)
-                        )
-                    ),
-                    shape = shape
+            )
+            .border(
+                width = 1.5.dp,
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.4f),
+                        Color.White.copy(alpha = 0.1f),
+                        Color.White.copy(alpha = 0.6f)
+                    )
                 ),
-            colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = Color.Transparent),
-            elevation = androidx.compose.material3.CardDefaults.cardElevation(defaultElevation = 12.dp),
-            shape = shape
-        ) {
-            Box(content = content)
-        }
-    }
+                shape = shape
+            ),
+        content = content
+    )
 }

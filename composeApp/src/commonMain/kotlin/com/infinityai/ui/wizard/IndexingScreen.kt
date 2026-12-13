@@ -7,7 +7,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
+import com.infinityai.ui.component.GlassButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -28,31 +28,50 @@ fun IndexingScreen(viewModel: WizardViewModel) {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(AppStrings.Title.INDEXING_PROJECT, style = MaterialTheme.typography.headlineMedium)
+        Text(AppStrings.Title.INDEXING_PROJECT, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground)
         Spacer(Modifier.height(32.dp))
 
         when (val s = state) {
             is WizardViewModel.IndexingUiState.Idle -> {
-                Text(AppStrings.Message.INDEXING_PREPARING)
+                Text(AppStrings.Message.INDEXING_PREPARING, color = MaterialTheme.colorScheme.onBackground)
                 LinearProgressIndicator()
             }
             is WizardViewModel.IndexingUiState.Progress -> {
-                val filename = s.currentFile.replace("\\", "/").split("/").last()
-                Text(AppStrings.Label.processingFile(filename))
-                Spacer(Modifier.height(8.dp))
-                if (s.total > 0) {
+                if (s.total > 0 && s.indexed >= s.total) {
+                    // Post-embedding phase (keyword index, knowledge graph, etc.)
+                    Text(s.currentFile, color = MaterialTheme.colorScheme.onBackground)
+                    Spacer(Modifier.height(16.dp))
+                    LinearProgressIndicator()
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        "All ${s.total} files embedded. Finalizing…",
+                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                } else if (s.total > 0) {
+                    val filename = s.currentFile.replace("\\", "/").split("/").last()
+                    Text(AppStrings.Label.processingFile(filename), color = MaterialTheme.colorScheme.onBackground)
+                    Spacer(Modifier.height(8.dp))
                     val progress = s.indexed.toFloat() / s.total.toFloat()
                     LinearProgressIndicator(progress = progress)
                     Spacer(Modifier.height(8.dp))
-                    Text(AppStrings.Label.indexedFiles(s.indexed, s.total))
+                    Text(AppStrings.Label.indexedFiles(s.indexed, s.total), color = MaterialTheme.colorScheme.onBackground)
                 } else {
+                    Text(s.currentFile.ifBlank { AppStrings.Message.INDEXING_PREPARING }, color = MaterialTheme.colorScheme.onBackground)
                     LinearProgressIndicator()
                 }
+            }
+            is WizardViewModel.IndexingUiState.Finalizing -> {
+                Text(s.message, color = MaterialTheme.colorScheme.onBackground)
+                Spacer(Modifier.height(8.dp))
+                LinearProgressIndicator()
+                Spacer(Modifier.height(8.dp))
+                Text("Almost there…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f))
             }
             is WizardViewModel.IndexingUiState.Completed -> {
                 Text(AppStrings.Message.INDEXING_COMPLETE, color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.headlineSmall)
                 Spacer(Modifier.height(16.dp))
-                Button(onClick = {
+                GlassButton(onClick = {
                     viewModel.navigateToChat()
                 }) {
                     Text(AppStrings.Action.START_QUERYING)
@@ -60,7 +79,7 @@ fun IndexingScreen(viewModel: WizardViewModel) {
             }
             is WizardViewModel.IndexingUiState.Error -> {
                 Text("Error: ${s.message}", color = MaterialTheme.colorScheme.error)
-                Button(onClick = { /* Retry? */ }) {
+                GlassButton(onClick = { /* Retry? */ }) {
                     Text(AppStrings.Action.RETRY)
                 }
             }

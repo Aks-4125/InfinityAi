@@ -9,11 +9,14 @@ InfinityAI is a local, privacy-focused AI coding assistant built with Kotlin Mul
 **Key Capabilities:**
 - **Local AI:** Runs entirely offline using Ollama.
 - **RAG (Retrieval-Augmented Generation):** Indexes codebases for context-aware answers.
+- **Hybrid Retrieval:** Combines embedding similarity, BM25 keyword search, and symbol-graph boosting.
+- **Modular Reasoning Engine:** Pluggable backend architecture (Ollama local, GitHub Models).
 - **Hive Mind (Knowledge Graph):** AI-generated architectural map of your project for intelligent context injection.
 - **Smart/Differential Indexing:** Only re-indexes new or modified files, dramatically speeding up re-opens.
 - **Incremental Indexing:** File watcher triggers real-time index updates on file create/modify/delete.
-- **Reasoning Model Support:** Native `<think>` tag parsing and collapsible "Thinking" UI for DeepSeek-R1 and other reasoning models.
+- **Reasoning Model Support:** Native `<think>` tag parsing and collapsible "Thinking" UI for Qwen3.5, Qwen3, and other reasoning models.
 - **Streaming Responses:** Real-time token-by-token streaming with progressive UI updates.
+- **Multi-line Text Selection:** Select and copy multi-line text from AI responses for easy code extraction.
 - **Multi-Platform:** Targets Desktop (JVM) and Android.
 - **Code Explorer:** File tree navigation with scored fuzzy search (exact, prefix, word-boundary, subsequence matching).
 - **Single File Mode:** Lightweight mode for focusing on one file.
@@ -32,16 +35,19 @@ InfinityAI is a local, privacy-focused AI coding assistant built with Kotlin Mul
 - **AI Engine:** Ollama (Local LLM server)
 - **Models:**
     - **Chat (Selectable):**
-        - `deepseek-r1:7b` — Fast reasoning, low resource usage (~4.7GB). MIT License.
-        - `deepseek-r1:14b` — Stronger reasoning (~9GB). MIT License.
-        - `qwen2.5-coder:7b` — Default. General coding tasks (~4.7GB). Qwen License.
-        - `qwen2.5-coder:14b` — Large codebase & refactoring (~9GB). Qwen License.
+        - `qwen3.5:9b` — Default. Latest reasoning + coding with thinking mode (~5.5GB). Apache 2.0.
+        - `qwen3:14b` — Stronger reasoning and deeper analysis (~9.0GB). Apache 2.0.
     - **Embeddings:** `qwen3-embedding:0.6b` (1024 dimensions)
 - **Networking:** Ktor Client
 - **Serialization:** Kotlinx Serialization
 - **Indexing:** In-memory Vector Store (Custom `VectorDatabase`) backed by JSON, with differential indexing support.
+- **Retrieval:** Hybrid retrieval fusing embedding, BM25 keyword (via `KeywordIndex`), and symbol-graph scores.
 - **Strings:** Centralized in `AppStrings.kt` with structured categories (Title, Subtitle, Message, Action, Label, Log).
 - **Constants:** Centralized in `AppConstants.kt` (timeouts, file extensions, disk space thresholds).
+- **Model Defaults:** Centralized in `ModelDefaults.kt` (default chat/embedding models, thinking-capable model prefixes).
+- **Module Layout:**
+    - `:composeApp` — UI, platform-specific code, and adapter classes (`OllamaBackend`, `OllamaEmbeddingProvider`).
+    - `:reasoning-core` — Platform-agnostic reasoning abstractions, retrieval, orchestration, and observability.
 
 ## 3. Architecture
 
@@ -50,11 +56,11 @@ The application follows a Unidirectional Data Flow (UDF) pattern, primarily driv
 ### 3.1. Core Components
 
 #### `WizardViewModel` (Shared)
-The central nervous system of the application (~1500 lines).
+The central nervous system of the application.
 - **State Management:** Manages UI state (`currentStep`, `tabs`, `fileTree`, `isAnswerLoading`, `isDarkMode`, `contextWindowSize`) using `StateFlow`.
 - **Navigation:** Implements a step-based wizard: `Welcome → OllamaSetup → ModelSelection → ProjectSelection → Indexing → Chat`. Backward navigation supported.
-- **Orchestration:** Coordinates indexing, searching, AI generation, workspace management, and chat persistence.
-- **LLM Interaction:** Constructs structured prompts with XML-like tags and calls `OllamaClient`.
+- **Orchestration:** Delegates query processing to `QueryOrchestrator` while managing UI state, chat persistence, and workspace lifecycle.
+- **Reasoning Infrastructure:** Lazy-initialized `OllamaBackend`, `OllamaEmbeddingProvider`, `ReasoningEngine`, and `QueryOrchestrator`.
 - **Workspace Management:** Handles project selection, single file mode, workspace history, and recent projects.
 - **Chat Persistence:** `saveChats()` / `loadChats()` — Serializes/deserializes `ChatTab` lists to JSON files per workspace. Gated by `FeatureDriver.shouldEnableChatHistory`.
 - **Model Warm-Up:** `preloadModelAndCheckHealth()` — Pre-loads the selected model into memory before first query.
@@ -103,13 +109,60 @@ Orchestrates the codebase ingestion process with **differential (smart) indexing
     2.  Compares file `lastModified` timestamps against stored DB metadata.
     3.  **Only re-indexes new or modified files.** Skips unchanged files entirely.
     4.  **Detects deleted files** and removes them from the index.
-    5.  Chunks text using `TextChunker`.
-    6.  Generates embeddings via `OllamaClient` (`qwen3-embedding`).
-    7.  Stores in `VectorDatabase` with `Mutex` for thread-safe writes.
-    8.  **Concurrent embedding** via `Semaphore(2)` — 2 files processed in parallel, balanced for CPU/GPU.
+    5.  Chunks text using `TextChunker` (AST-aware, function/class boundary detection).
+    6.  Generates embeddings via `EmbeddingProvider` (with `OllamaClient` fallback).
+    7.  Optionally builds `KeywordIndex` for BM25 hybrid retrieval.
+    8.  Stores in `VectorDatabase` with `Mutex` for thread-safe writes.
+    9.  **Concurrent embedding** via `Semaphore(2)` — 2 files processed in parallel, balanced for CPU/GPU.
 - **Incremental Indexing:** `indexFile(path)` and `removeFile(path)` for file watcher events (create/modify/delete).
 - **Hive Mind Integration:** After indexing completes, triggers `KnowledgeGraphGenerator` to build/update the architectural Knowledge Graph.
 - **Feedback:** Emits `IndexingStatus` (Progress/Completed/Error) via `channelFlow`.
+
+#### `:reasoning-core` Module
+
+A platform-agnostic Kotlin Multiplatform module containing the new reasoning architecture.
+
+##### Reasoning Layer (`com.infinityai.reasoning`)
+- **`ReasoningBackend`** — Interface for pluggable AI backends (`isAvailable()`, `generateResponse()`).
+- **`EmbeddingProvider`** — Interface for pluggable embedding generation (`generateEmbedding()`, `isAvailable()`).
+- **`ReasoningEngine`** — Strategy pattern dispatcher. Holds one active backend, supports runtime switching.
+- **`GitHubModelsBackend`** — GitHub Models API integration (used for cloud-backed chat, requires PAT).
+
+##### Prompt System (`com.infinityai.prompt`)
+- **`StructuredPrompt`** — Type-safe data class replacing inline prompt string construction. Contains `query`, `rankedFiles`, `codeSnippets`, `projectStructure`, `knowledgeGraph`, `conversationHistory`, and `metadata` (including `queryType` and `isFollowUp` from the Query Plan).
+- **`PromptBuilder`** — Fluent builder for constructing `StructuredPrompt` instances. Supports `.queryPlan(plan)` to thread classification metadata.
+- **`PromptRenderer`** — Deterministic XML-tag renderer with **query-type-aware system prompts** — tailors system instructions per query category (e.g., bug → root cause focus, docs → KDoc conventions, off-topic → general knowledge).
+
+##### Retrieval Layer (`com.infinityai.retrieval`)
+- **`KeywordIndex`** — BM25-based keyword search with code-aware tokenization (camelCase splitting).
+- **`SymbolGraph`** — Tracks symbol definitions and references across files for symbol-based relevance boosting.
+- **`HybridRetriever`** — Fuses three retrieval signals (embedding, keyword, symbol) using configurable linear weights. Accepts a dynamic `RetrievalConfig` per query (defaults to constructor-provided config). Short-circuits with empty results when `topK=0`.
+- **`RetrievalConfig`** — Configurable weights (`embeddingWeight`, `keywordWeight`, `symbolWeight`). Validation: sum-to-1.0 check bypassed when `topK=0` (NONE strategy); all weights must be non-negative.
+
+##### Orchestration Layer (`com.infinityai.orchestration`)
+- **`QueryOrchestrator`** — Central pipeline: query planning → embedding → dynamic retrieval → prompt assembly → reasoning. Uses `QueryPlan` for strategy selection, supports NONE short-circuit (skip retrieval for off-topic queries), and implements cascading fallback (hybrid → keyword → embedding) for low-confidence queries.
+- **`QueryPlanner`** — **Enhanced multi-signal query analyzer** with:
+  - 12+ specialized query types (e.g., `SINGLE_SYMBOL_DEEP_DIVE`, `BUG_INVESTIGATION`, `DOCUMENTATION_GENERATION`, `OFF_TOPIC_GENERAL`)
+  - Confidence scoring (0.0–1.0) with multi-label secondary type detection
+  - Entity extraction (files, symbols, error patterns, keywords)
+  - Conversation-aware follow-up detection via pronoun/reference patterns
+  - Active file context boost for currently open files
+  - Backward-compatible `classify()` and `suggestRetrievalLimit()` methods
+- **`QueryPlan`** — Data class holding the full query analysis: `primaryType`, `secondaryTypes`, `confidence`, `extractedEntities`, `retrievalStrategy`, `contextBudgetProfile`, `isFollowUp`, `complexity`.
+- **`RetrievalStrategySelector`** — Maps 8 `RetrievalStrategy` enums (`NONE`, `KEYWORD_ONLY`, `EMBEDDING_ONLY`, `HYBRID_BALANCED`, `HYBRID_SYMBOL_HEAVY`, `HYBRID_KEYWORD_HEAVY`, `HYBRID_SEMANTIC_HEAVY`, `CASCADING`) to concrete `RetrievalConfig` presets with tuned weights.
+- **`ContextBudgetManager`** — Token budget allocation with **query-aware budget profiles** (`balanced`, `symbol_deep_dive`, `bug_investigation`, `documentation`) that allocate different proportions to context sections.
+
+##### Observability Layer (`com.infinityai.observability`)
+- **`QueryMetrics`** — Data class capturing latency, token usage, chunk counts, backend info, and **query plan metrics** (`queryType`, `queryConfidence`, `retrievalStrategy`, `fallbacksUsed`, `entitiesExtracted`).
+- **`MetricsCollector`** — Aggregates metrics and logs performance data including query plan fields. Keeps a rolling window of recent queries.
+- **`SecurityGuard`** — File exclusion (`.env`, credentials), PII scanning (emails, API keys), and secret pattern detection. Supports secure mode (enabled by default).
+
+##### Configuration (`com.infinityai.config`)
+- **`AppConfig`** — YAML-backed configuration for backend selection, model names, retrieval weights, and security settings.
+
+#### Adapters (`:composeApp`)
+- **`OllamaBackend`** — Adapts `OllamaClient.generateStream()` to the `ReasoningBackend` interface.
+- **`OllamaEmbeddingProvider`** — Adapts `OllamaClient.generateEmbeddings()` to the `EmbeddingProvider` interface (default model: `qwen3-embedding:0.6b`, 1024 dims).
 
 #### `KnowledgeGraphGenerator` (Shared) — *Hive Mind*
 AI-powered architectural analysis that builds a structural Knowledge Graph of the project.
@@ -131,29 +184,31 @@ Monitors the file system for changes.
 Abstractions for file system access.
 - **Functions:** `readText`, `writeText`, `exists`, `isFile`, `getAppDataDir`, `getLastModified`, `getUsableSpace`, `getCurrentTimeMillis`.
 
-### 3.2. Data Flow: RAG Query
+### 3.2. Data Flow: RAG Query (via QueryOrchestrator)
 
-The RAG process bridges the gap between the static codebase and the LLM's general knowledge.
+The RAG process bridges the gap between the static codebase and the LLM's general knowledge. Since Phase 4, `WizardViewModel.internalSubmitQuery` delegates to `QueryOrchestrator`.
 
 ![RAG Diagram](files/rag.jpg)
 
-1.  **User Input:** The user types a question (e.g., "How does the file watcher work?") in the `ChatScreen`.
-2.  **Query Embedding:** `WizardViewModel` sends this text to `OllamaClient`, which uses the `qwen3-embedding:0.6b` model to convert the question into a 1024-dimensional vector.
-3.  **Vector Search:**
-    - This vector is passed to the `VectorDatabase`.
-    - The database compares this vector against all stored code chunk vectors using **Cosine Similarity**.
-    - The top `K` (e.g., 20 for project mode, 5 for file mode) most similar chunks are retrieved.
-4.  **Context Construction (Multi-Layer):**
-    - **System Instructions:** Expert engineer persona with step-by-step reasoning, citation, and formatting rules.
-    - **Project Structure:** Sorted list of all indexed files (`<project_structure>` tag, up to 800 files).
-    - **Hive Mind Features:** Feature names summary + smart-injected architecture details for mentioned features.
-    - **Explicit File Retrieval (Anti-Hallucination):** If the query mentions a specific file by name, its full content is retrieved directly from disk and injected (up to 3 files, 20k chars each).
-    - **Retrieved Context:** Code chunks from vector search, wrapped in XML-like tags (`<context_file path="...">...`).
-    - **Chat History:** Last 10 messages for conversational continuity.
-    - **User Query:** The actual question.
-5.  **LLM Inference:** The context-enriched prompt is sent to the selected Chat Model via `OllamaClient.generateStream()` with configurable `num_ctx` (context window size, default 32k).
-6.  **Streaming Response:** Tokens are streamed in real-time. For reasoning models (DeepSeek-R1), `thinking` tokens are accumulated separately and displayed in a collapsible UI block.
-7.  **Display:** The streamed response is rendered using the custom `MarkdownRenderer` with collapsible sections, code blocks with copy-to-clipboard, inline formatting, and bullet points.
+1.  **User Input:** The user types a question in the `ChatScreen`.
+2.  **ViewModel → Orchestrator:** `WizardViewModel` builds a `QueryContext` (query, active file, conversation history, model options) and passes it to `QueryOrchestrator.execute()`.
+3.  **Query Planning:** `QueryPlanner.plan()` analyzes the query with multi-signal classification:
+    - Classifies into one of 12+ query types with confidence scoring
+    - Extracts entities (files, symbols, error patterns)
+    - Detects conversation follow-ups via pronoun/reference patterns
+    - Boosts confidence for the currently active file
+    - Selects a `RetrievalStrategy` and `contextBudgetProfile`
+4.  **Strategy Selection:** `RetrievalStrategySelector` maps the chosen strategy to a concrete `RetrievalConfig` with tuned weights. OFF_TOPIC queries short-circuit to skip retrieval entirely.
+5.  **Embedding Generation:** `EmbeddingProvider` (via `OllamaEmbeddingProvider`) generates a query embedding vector.
+6.  **Hybrid Retrieval:** `HybridRetriever` fuses three signals using the dynamic `RetrievalConfig`:
+    - **Embedding search** — Cosine similarity via `VectorDatabase`.
+    - **BM25 keyword search** — Lexical matching via `KeywordIndex` (exact identifiers, error messages).
+    - **Symbol boosting** — `SymbolGraph` boosts files containing symbols mentioned in the query.
+    - **Cascading fallback:** Low-confidence queries try hybrid → keyword-only → embedding-only.
+7.  **Context Budget:** `ContextBudgetManager` applies a query-aware budget profile (e.g., `bug_investigation` allocates more tokens to stack traces and error locations).
+8.  **Prompt Assembly:** `PromptBuilder` constructs a `StructuredPrompt` with query plan metadata, rendered by `PromptRenderer` with a query-type-aware system prompt.
+9.  **Reasoning:** `ReasoningEngine` dispatches to the active `ReasoningBackend` (Ollama by default), returning a streaming `Flow<ReasoningChunk>`.
+10. **Streaming UI:** Tokens stream back to the ViewModel for real-time rendering with markdown, code blocks, and thinking UI.
 
 ### 3.3. Data Flow: Single File Mode
 - When a file (not directory) is selected, the system creates a dedicated workspace and vector DB (`vectors_<filename>.json`).
@@ -178,8 +233,11 @@ A singleton object controlling feature availability:
 - `TIMEOUT_CONNECT` / `TIMEOUT_GENERATE_RETRY_BASE` — Network timeout values.
 
 ### Runtime Configuration
-- **Chat Model:** Selectable from 4 options (DeepSeek-R1 7B/14B, Qwen2.5-Coder 7B/14B) with license info.
+- **Chat Model:** Selectable from 2 options (Qwen3.5 9B, Qwen3 14B) with license info.
 - **Context Window Size:** Configurable (`_contextWindowSize`, default 32768 tokens).
+- **Backend Selection:** Configurable via `.ai/config.yaml`:
+    - **Ollama (Default):** Local, offline processing. Zero configuration beyond Ollama installation.
+    - **GitHub Models:** Cloud-based using GitHub's free-tier models (e.g., GPT-4o). Requires GitHub PAT.
 - **Debug Logging:** Real-time in-memory log list (`_debugLogs`) exposed via `WizardViewModel`, useful for tracing RAG performance and request timing.
 
 ## 5. UI Structure
@@ -253,7 +311,11 @@ When reopening a previously indexed project:
 - **Pre-query checks:** Health check and model warm-up before every query for reliability.
 
 ## 7. Future Considerations
-- **Semantic Search:** Improving chunking strategies (AST-aware chunking).
+- ~~**Semantic Search:** Improving chunking strategies (AST-aware chunking).~~ ✅ Implemented via regex-based boundary detection in `TextChunker`.
+- ~~**Query Intelligence:** Smarter query classification and dynamic retrieval.~~ ✅ Implemented via enhanced `QueryPlanner` with 12 types, confidence scoring, and dynamic strategies.
+- **Cloud Backend Activation:** `GitHubModelsBackend` is actively connected and functions using user-provided GitHub PATs.
 - **Multi-Tab Context:** Sharing context across multiple open chat tabs.
 - **Project-Level Summaries:** LLM-generated architectural summaries for README auto-generation.
 - **Plugin System:** Extensible architecture for custom tools and integrations.
+- **Metrics Dashboard:** Expose `MetricsCollector` data (including query plan metrics) through a debug panel in the UI.
+- **YAML-Configurable Strategies:** Allow query type → retrieval strategy mappings to be overridden via `.ai/config.yaml`.

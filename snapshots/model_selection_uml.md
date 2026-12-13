@@ -68,11 +68,11 @@ classDiagram
 
 ## Models Available
 
-| Model | Size | License | Notes |
-|-------|------|---------|-------|
-| `deepseek-r1:7b` | ~4.7 GB | MIT | Fast reasoning |
-| `deepseek-r1:14b` | ~9 GB | MIT | Stronger reasoning |
-| `qwen2.5-coder:7b` | ~4.7 GB | Qwen | **Default** — General coding |
+| Model               | Size | License | Notes |
+|---------------------|------|---------|-------|
+| `deepseek-r1:8b`    | ~4.7 GB | MIT | Fast reasoning |
+| `deepseek-r1:14b`   | ~9 GB | MIT | Stronger reasoning |
+| `qwen2.5-coder:7b`  | ~4.7 GB | Qwen | **Default** — General coding |
 | `qwen2.5-coder:14b` | ~9 GB | Qwen | Large codebases |
 
 ## Layout
@@ -91,7 +91,7 @@ classDiagram
 │  │  │ ○ qwen2.5-coder:14b             │  │   │
 │  │  │   9GB · Qwen License             │  │   │
 │  │  ├──────────────────────────────────┤  │   │
-│  │  │ ○ deepseek-r1:7b                │  │   │
+│  │  │ ○ deepseek-r1:8b                │  │   │
 │  │  │   4.7GB · MIT License            │  │   │
 │  │  ├──────────────────────────────────┤  │   │
 │  │  │ ○ deepseek-r1:14b               │  │   │

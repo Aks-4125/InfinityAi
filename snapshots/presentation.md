@@ -49,7 +49,38 @@ A **privacy-first, fully offline AI coding assistant** that runs entirely on you
 
 ---
 
-## 4. Models Used
+## 4. Backend Options
+
+InfinityAi supports **multiple AI backends** for flexibility:
+
+| Backend | Type | Status | Requirements |
+|---|---|---|---|
+| **Ollama** | Local | ✅ Production | Ollama installed locally |
+| **GitHub Models** | Cloud | ✅ Production | GitHub PAT with appropriate permissions |
+| **GitHub Copilot** | Cloud | 🚧 Under Development | GitHub Copilot subscription |
+
+### Why Multiple Backends?
+
+- **Ollama (Default):** 100% offline, maximum privacy, zero cost after setup
+- **GitHub Models:** Access to powerful cloud models (GPT-4o, Llama 3.1) via GitHub's free tier
+- **Copilot:** Leverage your existing GitHub Copilot subscription (coming soon)
+
+### Configuration
+
+Backends are configured via a `.ai/config.yaml` file in your project root:
+
+```yaml
+backend: github-models  # or "ollama" or "copilot"
+github_token: github_pat_YOUR_TOKEN_HERE
+cloud_model: gpt-4o
+secure_mode: true
+```
+
+**Note:** Even when using cloud backends for chat, embeddings are still generated locally for privacy.
+
+---
+
+## 5. Models Used
 
 | Model | Purpose | License | Commercial Use? | Link |
 |---|---|---|---|---|
@@ -115,6 +146,7 @@ Added a `THIRD_PARTY_LICENSES.md` file in the app bundle containing:
 | **Internet** | Not needed after setup | Always required |
 | **Enterprise Ready** | Air-gapped compatible | Requires internet access |
 | **Customization** | Choose your own model (easy to upgrade model in future) | Locked to provider's model |
+| **Query Intelligence** | 12-type classifier with dynamic retrieval strategies | Generic one-size-fits-all retrieval |
 
 ---
 
@@ -123,7 +155,15 @@ Added a `THIRD_PARTY_LICENSES.md` file in the app bundle containing:
 ### 🔍 RAG-Powered Code Understanding
 - Indexes your entire codebase into a **local vector database** using embeddings
 - AI answers are **context-aware** — grounded in your actual code, not just general knowledge
-- Retrieval-Augmented Generation ensures accurate, project-specific responses
+- Retrieval-Augmented Generation with **dynamic retrieval strategies** per query type
+
+### 🎯 Intelligent Query Planning
+- **12+ query types** (bug investigation, documentation, architecture, refactoring, deep dive, etc.)
+- **Confidence-scored classification** — dynamic strategy selection based on query intent
+- **Entity extraction** — automatically detects file names, symbols, and error patterns in queries
+- **Conversation-aware** — detects follow-up questions and maintains context across turns
+- **Off-topic detection** — skips codebase retrieval for general questions, saving latency
+- **Cascading fallback** — tries multiple retrieval strategies for ambiguous queries
 
 ### 🧠 Hive Mind (Knowledge Graph)
 - Auto-generates an **architectural map** of your project (classes, functions, dependencies)
@@ -150,6 +190,7 @@ Added a `THIRD_PARTY_LICENSES.md` file in the app bundle containing:
 ### 📝 Rich Markdown Rendering
 - Syntax-highlighted **code blocks** with copy-to-clipboard
 - Collapsible sections, inline formatting (bold, italic, code), and bullet points
+- **Multi-line text selection** — Select and copy multi-line text from AI responses
 
 ### 🔄 Multi-Model Selection
 - Choose from **4 models**: Qwen2.5-Coder (7B/14B) or DeepSeek-R1 (7B/14B)

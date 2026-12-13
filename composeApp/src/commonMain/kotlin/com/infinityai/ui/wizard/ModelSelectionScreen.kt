@@ -40,7 +40,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.infinityai.ui.component.GlassButton
-import com.infinityai.ui.component.GlassButton
+import com.infinityai.ui.component.GlassSurface
 import com.infinityai.ui.theme.GlassTypography
 import io.github.alexzhirkevich.compottie.LottieCompositionSpec
 import io.github.alexzhirkevich.compottie.rememberLottieComposition
@@ -61,10 +61,13 @@ fun ModelSelectionScreen(viewModel: WizardViewModel) {
     val ollamaStatus by viewModel.ollamaStatus.collectAsState()
     val downloadProgress by viewModel.downloadProgress.collectAsState()
     val downloadMessage by viewModel.downloadMessage.collectAsState()
+    val isCloudBackend = viewModel.appConfig.activeBackend == com.infinityai.config.BackendType.GITHUB_MODELS
 
     WizardStepLayout(
-        title = AppStrings.Title.MODEL_SELECTION,
-        subtitle = AppStrings.Subtitle.MODEL_SELECTION_DESC,
+        title = if (isCloudBackend) "Local Embeddings Setup" else AppStrings.Title.MODEL_SELECTION,
+        subtitle = if (isCloudBackend) 
+            "GitHub Models require a small local embedding engine (qwen3-embedding) for private local context indexing." 
+        else AppStrings.Subtitle.MODEL_SELECTION_DESC,
         onBack = { viewModel.previousStep() },
         onNext = { viewModel.nextStep() },
         nextEnabled = ollamaStatus is OllamaStatus.Running,
@@ -74,91 +77,103 @@ fun ModelSelectionScreen(viewModel: WizardViewModel) {
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Model Selection Dropdown
-            val selectedModel = availableModels.find { it.id == selectedModelId } ?: availableModels.firstOption()
+            // Model Selection Dropdown (Only show for Local AI)
+            if (!isCloudBackend) {
+                val selectedModel = availableModels.find { it.id == selectedModelId } ?: availableModels.firstOption()
 
-            GlassRichDropdown(
-                items = availableModels,
-                selectedItem = selectedModel,
-                onItemSelected = { viewModel.setChatModel(it.id) },
-                trigger = { selected, isExpanded ->
-                     Box {
+                GlassRichDropdown(
+                    items = availableModels,
+                    selectedItem = selectedModel,
+                    onItemSelected = { viewModel.setChatModel(it.id) },
+                    trigger = { selected, isExpanded ->
+                         Box {
+                             ModelOptionCard(
+                                model = selected,
+                                isSelected = false, 
+                                onSelect = {}, 
+                                enabled = true,
+                                interactive = false
+                            )
+                            
+                            Icon(
+                                imageVector = if (isExpanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(top = 16.dp, end = 16.dp) 
+                            )
+                         }
+                     },
+                    itemContent = { item, isSelected ->
                          ModelOptionCard(
-                            model = selected,
-                            isSelected = false, 
-                            onSelect = {}, 
-                            enabled = true,
-                            interactive = false
+                            model = item,
+                            isSelected = isSelected,
+                            onSelect = {}, // Click handled by DropdownMenuItem
+                            enabled = ollamaStatus !is OllamaStatus.DownloadingModel && ollamaStatus !is OllamaStatus.Installing,
+                            interactive = false // Disable internal click to let DropdownMenuItem handle it
                         )
-                        
-                        Icon(
-                            imageVector = if (isExpanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(top = 16.dp, end = 16.dp) 
-                        )
-                     }
-                 },
-                itemContent = { item, isSelected ->
-                     ModelOptionCard(
-                        model = item,
-                        isSelected = isSelected,
-                        onSelect = {}, // Click handled by DropdownMenuItem
-                        enabled = ollamaStatus !is OllamaStatus.DownloadingModel && ollamaStatus !is OllamaStatus.Installing,
-                        interactive = false // Disable internal click to let DropdownMenuItem handle it
-                    )
-                },
-                modifier = Modifier.width(600.dp),
-                menuWidth = 600.dp
-            )
+                    },
+                    modifier = Modifier.width(600.dp),
+                    menuWidth = 600.dp
+                )
 
-            Spacer(Modifier.height(32.dp))
+                Spacer(Modifier.height(32.dp))
+            } else {
+                // Cloud Provider Info UI
+                GlassSurface(
+                    modifier = Modifier.width(600.dp),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Default.Info, 
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(32.dp)
+                        )
+                        Spacer(Modifier.width(16.dp))
+                        Column {
+                            Text(
+                                "Local Privacy Guaranteed", 
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                "Your local file context remains fully private during semantic search. Only the specific snippets retrieved for context will ever be sent to GitHub Models during conversations.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(32.dp))
+            }
 
             // Action Area
             when (ollamaStatus) {
                 is OllamaStatus.DownloadingModel -> {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(AppStrings.Label.DOWNLOADING_MODELS, color = MaterialTheme.colorScheme.onSurface)
-                        Spacer(Modifier.height(16.dp))
-                        
-                        var jsonString by remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
-                        
-                        androidx.compose.runtime.LaunchedEffect(Unit) {
-                            try {
-                                // Using string path API
-                                val bytes = Res.readBytes("files/progress.json")
-                                jsonString = bytes.decodeToString()
-                            } catch (e: Exception) {
-                                e.printStackTrace()
+                    val downloadFilename by viewModel.downloadFilename.collectAsState()
+                    val downloadLocation by viewModel.downloadLocation.collectAsState()
+
+                    com.infinityai.ui.component.DownloadProgressCard(
+                        progress = downloadProgress.toFloat(),
+                        message = downloadMessage.ifBlank { AppStrings.Label.DOWNLOADING_MODELS },
+                        filename = downloadFilename,
+                        downloadPath = downloadLocation,
+                        cancelButton = if (downloadProgress > 0.0 && downloadProgress < 1.0) {
+                            {
+                                GlassButton(onClick = { viewModel.cancelModelDownload() }) {
+                                    Text("Cancel Download", style = com.infinityai.ui.theme.GlassTypography.labelLarge, color = MaterialTheme.colorScheme.error)
+                                }
                             }
-                        }
-
-                        if (jsonString != null) {
-                            val composition by rememberLottieComposition(
-                                LottieCompositionSpec.JsonString(jsonString!!)
-                            )
-
-                            Image(
-                                painter = rememberLottiePainter(
-                                    composition = composition,
-                                    progress = downloadProgress.toFloat(), 
-                                ),
-                                contentDescription = "Download Progress",
-                                modifier = Modifier.size(200.dp)
-                            )
-                        } else {
-                             CircularProgressIndicator()
-                        }
-
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            downloadMessage,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface 
-                        )
-                    }
+                        } else null
+                    )
                 }
                 is OllamaStatus.Running -> {
                     // Download Complete / Ready

@@ -34,6 +34,9 @@ kotlin {
                 // Serialization
                 implementation(libs.kotlinx.serialization.json)
 
+                // Reasoning Core Module
+                implementation(project(":reasoning-core"))
+
                 // Lottie (Compottie - KMP compatible)
                 implementation("io.github.alexzhirkevich:compottie:1.1.2")
             }
@@ -50,6 +53,11 @@ kotlin {
 compose.desktop {
     application {
         mainClass = "DesktopAppKt"
+
+        // Match dev-mode JAVA_TOOL_OPTIONS — without this, the bundled JVM
+        // tries IPv6 first, causing "Broken pipe" during TLS handshake to GitHub CDN.
+        jvmArgs += listOf("-Djava.net.preferIPv4Stack=true")
+
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi)
 
@@ -63,6 +71,8 @@ compose.desktop {
                 iconFile.set(project.file("src/commonMain/composeResources/files/mac.icns"))
                 bundleID = "com.infinityai.desktop"
                 dockName = "InfinityAi"
+                entitlementsFile.set(project.file("entitlements.plist"))
+                runtimeEntitlementsFile.set(project.file("entitlements.plist"))
             }
 
             windows {
@@ -74,7 +84,7 @@ compose.desktop {
 
         buildTypes.release.proguard {
             configurationFiles.from(project.file("proguard-rules.pro"))
-            obfuscate.set(true) // Safer for desktop apps unless strictly needed
+            obfuscate.set(false)
         }
     }
 }

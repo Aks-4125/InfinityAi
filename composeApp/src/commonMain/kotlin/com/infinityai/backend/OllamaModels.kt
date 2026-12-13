@@ -23,7 +23,7 @@ data class GenerateRequest(val model: String, val prompt: String, val stream: Bo
 @InternalSerializationApi
 @Serializable
 // Add thinking field for DeepSeek-R1 and other reasoning models
-data class GenerateResponse(val response: String? = null, val thinking: String? = null, val context: List<Int>? = null)
+data class GenerateResponse(val response: String? = null, val thinking: String? = null, val context: List<Int>? = null, val prompt_eval_count: Int? = null, val eval_count: Int? = null, val total_duration: Long? = null)
 
 @InternalSerializationApi
 @Serializable
